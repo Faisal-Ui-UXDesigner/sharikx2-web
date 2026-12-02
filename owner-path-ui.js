@@ -1,3 +1,4 @@
+import {createLoadingController} from './loading-ui.js';
 import {createOwnerDeviceControl} from './owner-device-control.js';
 import {ownerDeviceBanner,ownerDeviceDetails} from './owner-device-control-ui.js';
 import {readBusinessType,browserPreferenceStorage} from './shop-business-type.js';
@@ -62,7 +63,8 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme}){
   const alive=()=>!closed&&app.isConnected;
   const say=text=>notice?.(text);
   function showError(text){const node=app.querySelector('[data-error]');if(node){node.textContent=text;node.hidden=false;node.scrollIntoView({block:'nearest'});}else say(text);}
-  function loading(on){document.body.classList.toggle('op-loading',on);}
+  const loadingController=createLoadingController({document:app.ownerDocument});let finishLoading=null;
+  function loading(on){if(on){finishLoading??=loadingController.begin();}else{finishLoading?.();finishLoading=null;}}
   // Device control (same model as the app): only the controlling device may write. A new device asks
   // for control; the current device approves; takeover only after the old device is away 24 hours.
   const DEVICE_NAME='متصفح SharikX2';

@@ -15,7 +15,7 @@ try{
    const errors=[];page.on('pageerror',error=>errors.push(error.message));
    await page.route('**/*',route=>new URL(route.request().url()).origin===preview.origin?route.continue():route.abort());
    await page.goto(preview.origin+'/styles.css');
-   await page.setContent('<html lang="ar" dir="rtl"><head><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/native-layout.css"><link rel="stylesheet" href="/owner-path.css"></head><body><main id="app"></main></body></html>');
+   await page.setContent('<html lang="ar" dir="rtl"><head><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/native-layout.css"><link rel="stylesheet" href="/owner-path.css"><link rel="stylesheet" href="/shared-chrome.css"></head><body><main id="app"></main></body></html>');
    await page.evaluate(async state=>{
     const {mountOwnerPath}=await import('/owner-path-ui.js');
     const {createThemeController}=await import('/theme.js');

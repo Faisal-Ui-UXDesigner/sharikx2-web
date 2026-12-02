@@ -75,9 +75,6 @@
 .op-sheet details summary,.op-body details summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600}
 .op-done{align-items:center;justify-content:center;text-align:center;padding:40px 16px;gap:8px}.op-done .op-foot{width:100%;border:0}
 .op-ok{width:64px;height:64px;border-radius:32px;display:grid;place-items:center;font-size:30px;color:var(--green);background:color-mix(in srgb,var(--green) 14%,transparent)}
-body.op-loading::after{content:"";position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.15);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)}
-body.op-loading::before{content:"";position:fixed;z-index:51;left:50%;top:50%;width:96px;height:80px;margin:-40px 0 0 -48px;background:url(./icon.svg) center/contain no-repeat;animation:op-pulse 1s ease-in-out infinite}
-@keyframes op-pulse{50%{opacity:.45}}
 .op-tiles button.wide{grid-column:1/-1}
 
 /* App icons + header like the app (Figma 19/35) */

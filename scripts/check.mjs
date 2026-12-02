@@ -154,4 +154,5 @@ run(['tests/owner-account-statement-browser-smoke.mjs']);
 run(['tests/owner-account-manager-browser-smoke.mjs']);
 run(['tests/shop-business-type-browser-smoke.mjs']);
 run(['tests/owner-device-control-browser-smoke.mjs']);
+run(['tests/identity-chrome-browser-smoke.mjs']);
 console.log('All local checks passed. No live project was modified.');
