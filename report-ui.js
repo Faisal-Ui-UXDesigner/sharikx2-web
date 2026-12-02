@@ -1,3 +1,4 @@
+import {renderNativeReports} from './native-report-ui.js';
 import {escape, money} from './ui.js';
 import {icon} from './icons.js';
 import {listSkeleton} from './primary-page-ui.js';
@@ -38,6 +39,7 @@ function movementMarkup(row) {
 }
 
 export async function renderReports({api, project, container, state, isCurrent = () => true, onAccounts, onPlans, headingActions}) {
+  if(headingActions||Number(project.accounting_version)===2)return renderNativeReports({api,project,container,state,isCurrent,headingActions});
   const token=Symbol('report');renderTokens.set(container,token);
   const mounted=()=>container.isConnected&&renderTokens.get(container)===token&&isCurrent();
   let generation = 0;

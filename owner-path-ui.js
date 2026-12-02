@@ -7,7 +7,7 @@ import {openBusinessType} from './shop-business-type-ui.js';
 // Same server functions and payloads as the Android OwnerPathScreen. Totals shown before confirming are
 // display only; confirmed numbers always come from the server.
 import {escape,money as fmt,setCurrency} from './ui.js';
-import {createOwnerPath,createOpeningMoney,createOpeningStock,deviceId,number,FREE_PRODUCTS} from './owner-path-store.js';
+import {createOwnerPath,createOpeningMoney,createOpeningStock,deviceId,number} from './owner-path-store.js';
 import {renderThemeSettings} from './theme-ui.js';
 import {renderReports,createReportState} from './report-ui.js';
 import {openBarcodeScanner} from './barcode-scanner.js';
@@ -18,7 +18,8 @@ import {renderCurrencySettings} from './currency-ui.js';
 import {renderFaq} from './faq-ui.js';
 import {PRIVACY_UPDATED,PRIVACY_SECTIONS} from './owner-path-privacy.js';
 import {hasActiveSubscription} from './subscription.js';
-import {renderSubscriptionPlans,openSubscriptionStatus} from './subscription-ui.js';
+import {renderSubscriptionPlans} from './subscription-ui.js';
+import {renderMonthlyPlan} from './monthly-plan-ui.js';
 import {openProjectNotifications} from './project-notifications-ui.js';
 import {subscriptionNotice,notificationSignature} from './project-notifications.js';
 import {ownerSaleSubtotal,ownerSaleTotal} from './owner-path-money.js';
@@ -95,7 +96,7 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme}){
   const post=(action,values,target)=>run(()=>flow.command(action,values),()=>{say('تم الحفظ');reload(target);});
 
   // ---------- shared pieces ----------
-  const title=()=>({money:'الفلوس',goods:'البضاعة الموجودة',debts:'ديون قديمة',partners:'جهّز محلك',capital:'جهّز محلك',retained:'جهّز محلك',review:'مراجعة محلك',sale:'مبيعة جديدة',profits:'الشركاء',statement:'تفاصيل الحساب',accounts:'الحسابات',history:'سجل العمليات',purchase:'تسجيل فاتورة شراء',customers:'ديون الزبائن',suppliers:'حسابات الموردين',reports:'التقارير',plans:'الاشتراك'}[page]||'الكاشير');
+  const title=()=>({money:'الفلوس',goods:'البضاعة الموجودة',debts:'ديون قديمة',partners:'جهّز محلك',capital:'جهّز محلك',retained:'جهّز محلك',review:'مراجعة محلك',sale:'مبيعة جديدة',profits:'الشركاء',statement:'تفاصيل الحساب',accounts:'الحسابات',history:'سجل العمليات',purchase:'تسجيل فاتورة شراء',customers:'ديون الزبائن',suppliers:'حسابات الموردين',reports:'التقارير',plans:'الاشتراك',my_subscription:'اشتراكي'}[page]||'الكاشير');
   const primaryPage=()=>['inventory','profits','accounts','reports'].includes(page);
   const home=()=>page==='cashier'||primaryPage();
   function header(){
@@ -162,9 +163,10 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme}){
     dialog.showModal();return dialog;
   }
   const sheetError=(d,text)=>{const n=d.querySelector('[data-sheet-error]');n.textContent=text;n.hidden=false;};
-  function plans(){
-    if(hasActiveSubscription(project)){const box=document.createElement('div');openSubscriptionStatus({container:box,project,mode:'owner',isCurrent:alive,onPlans:()=>go('plans')});return;}
-    go('plans');
+  function plans(){go('my_subscription');}
+  function mySubscriptionPage(){
+    frame('<div data-my-subscription></div>');
+    void renderMonthlyPlan({api,projectId:project.id,container:app.querySelector('[data-my-subscription]'),isCurrent:()=>alive()&&page==='my_subscription',onPlans:()=>go('plans')});
   }
   function plansPage(){
     frame('<div data-plans-box></div>');
@@ -274,9 +276,9 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme}){
         on('[data-commit]',()=>run(()=>stockFlow.commit(s.pending.preview.review_token),()=>{say('تم تأكيد الرصيد');openGoods(returnTo);})),
         on('[data-cancel]',()=>run(async()=>{await stockFlow.cancel();return stockFlow.load();},v=>{stockState=v;stockSelected=new Set();render();}));
     }
-    const products=s.products,limit=s.free_limit||FREE_PRODUCTS,saves=Object.keys(s.saves||{});
+    const products=s.products,saves=Object.keys(s.saves||{});
     const body=!products.length?`<h2>سجّل البضاعة التي عندك الآن</h2><p class="muted">ابدأ بالأصناف الأكثر بيعاً، وأكمل الباقي في وقتك.</p><div class="op-note"><b>هذه البضاعة الموجودة في محلك قبل البداية</b><small>البضاعة التي تشتريها لاحقاً من مورد سجّلها كفاتورة شراء، وليس هنا.</small></div><p class="op-empty">لم تسجّل أي صنف بعد<br><small>لكل صنف: الكمية التي عددتها وسعر شراء الوحدة. تقدر تبيع الصنف بعد تأكيد رصيده.</small></p>`
-      :`<div class="op-note"><small>قيمة البضاعة المؤكدة بسعر الشراء</small><p class="op-big">${m(s.confirmed_value)}</p>${s.paid?'':`<small>${products.length} من ${limit} صنفاً</small>`}</div>
+      :`<div class="op-note"><small>قيمة البضاعة المؤكدة بسعر الشراء</small><p class="op-big">${m(s.confirmed_value)}</p><small>${products.length} صنفًا · بلا حد للأصناف</small></div>
       ${s.pending?'<button class="outline" data-check>تحقق من الطلب السابق</button>':''}
       ${saves.length?`<p class="op-warn">${saves.length} صنف لم يكتمل حفظه. <button class="ghost small" data-resave>إعادة المحاولة</button></p>`:''}
       ${products.map(row=>{const p=row.product,confirmed=!!row.confirmation,d=row.draft?.values_json;return `<div class="op-card"><div class="op-row">${productListContent({...p,name:d?.name||p.name})}${!confirmed&&!s.opening_locked?`<input type="checkbox" data-pick="${e(p.id)}" ${stockSelected.has(p.id)?'checked':''} aria-label="تحديد ${e(p.name)}">`:''}</div>
@@ -284,11 +286,10 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme}){
         ${d&&!confirmed?`<small class="muted">${e(d.counted_quantity||'—')} ${e(d.unit||'')} · ${m(d.unit_cost)} للوحدة</small>`:`<small class="muted">الكمية المتاحة: ${e(p.quantity_pieces)} ${e(p.base_unit||'')}</small>`}
         ${confirmed?`<p><b>${m(row.confirmation.opening_value)}</b></p>`:''}
         ${!confirmed&&!s.opening_locked?`<button class="outline small" data-edit="${e(p.id)}">مراجعة الرصيد</button>`:''}</div>`;}).join('')}`;
-    const atLimit=!s.paid&&products.length>=limit;
-    frame(body,`${s.opening_locked?'<p class="muted small">أرقام البداية مثبتة. البضاعة الجديدة تدخل بفاتورة شراء.</p>':`<button class="${products.length?'outline':'primary'}" data-add ${atLimit||s.pending?'disabled':''}>+ إضافة صنف</button>`}
+    frame(body,`${s.opening_locked?'<p class="muted small">أرقام البداية مثبتة. البضاعة الجديدة تدخل بفاتورة شراء.</p>':`<button class="${products.length?'outline':'primary'}" data-add ${s.pending?'disabled':''}>+ إضافة صنف</button>`}
       ${stockSelected.size?`<button class="primary" data-confirm>تأكيد المحدد (${stockSelected.size})</button>`:''}
       ${products.length&&!s.opening_locked?'<p class="muted small">تأكيد الرصيد يحتاج اتصال. بعده تقدر تبيع من الصنف، وأي تعديل يدخل كتصحيح ويظهر في السجل.</p>':''}
-      ${atLimit?`<p class="op-warn">وصلت إلى ${limit} صنفاً في الخطة المجانية.</p>`:''}`);
+`);
     app.querySelectorAll('[data-pick]').forEach(box=>box.onchange=()=>{box.checked?stockSelected.add(box.dataset.pick):stockSelected.delete(box.dataset.pick);render();});
     on('[data-add]',()=>stockEditor(null));
     on('[data-edit]',node=>stockEditor(products.find(r=>r.product.id===node.dataset.edit)));
@@ -442,13 +443,13 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme}){
     on('[data-lock]',()=>{if(!app.querySelector('[data-agree]').checked)return showError('أكّد اتفاق الشركاء على النسب والمبالغ أولاً');beforeLock();});
   }
   function beforeLock(){
-    const limit=!state.stock?.paid&&(state.stock?.products?.length||0)>=(state.stock?.free_limit||FREE_PRODUCTS),max=state.stock?.free_limit||FREE_PRODUCTS;
+
     const items=[['فلوس كل الحسابات','الكاش في الدرج ومعك، والبنك والمحافظ'],['كل البضاعة','المخزن الخلفي، الرفوف العالية، الثلاجة، والكراتين المسكّرة'],['الديون القديمة','ما لك على الزبائن، وما عليك للموردين']];
     const dlg=sheet('قبل ما تثبّت أرقام البداية',`<p class="muted">راجع هذه الأسئلة. ما تنساه تقدر تصححه لاحقاً، لكنه يغيّر رأس مال الشركاء.</p>${items.map((x,i)=>`<label class="op-agree"><input type="checkbox" data-q="${i}"><span><b>${x[0]}</b><small class="muted">${x[1]}</small></span></label>`).join('')}
-      ${limit?`<div class="op-banner warn"><b>وصلت إلى ${max} من ${max} صنفاً</b><small>إذا عندك بضاعة لم تسجّلها، تقدر تضيفها بعد التثبيت كتصحيح، لكن تحتاج الاشتراك الشهري لإضافة أكثر من ${max} صنفاً.</small></div>`:''}`,
-      [[limit?'فهمت، ثبّت أرقام البداية':'كل شيء مسجّل، أكمل',d=>{const q=i=>d.querySelector(`[data-q="${i}"]`).checked;
-        if(!q(0)||!q(2)||(!limit&&!q(1)))return sheetError(d,'علّم كل سؤال بعد ما تتأكد منه، أو ارجع وأضف الناقص.');
-        run(()=>flow.prepareLock(true,limit),()=>{closeSheet();state=flow.snapshot();render();});}],
+      `,
+      [['كل شيء مسجّل، أكمل',d=>{const q=i=>d.querySelector(`[data-q="${i}"]`).checked;
+        if(!q(0)||!q(2)||!q(1))return sheetError(d,'علّم كل سؤال بعد ما تتأكد منه، أو ارجع وأضف الناقص.');
+        run(()=>flow.prepareLock(true,false),()=>{closeSheet();state=flow.snapshot();render();});}],
        ['رجوع وإضافة الناقص',()=>{closeSheet();go('cashier');}]]);
     void dlg;
   }
@@ -826,7 +827,7 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme}){
         srow('accounts','حسابات الدفع','',''),srow('share','مشاركة المحل','الشركاء يشاهدون فقط',sharing?.share_pin?'مفعّلة':'غير مفعّلة',sharing?.share_pin?'ok':'muted'),srow('history','السجل','','')])}
       ${sgroup('الأمان',[srow('pin','رمز الدخول','','تغيير'),srow('google','حماية Google','تستعيد به محلك إذا فقدت جوالك','من التطبيق','muted'),srow('recovery','رمز الاستعادة','','من التطبيق','muted'),
         srow('device','التحكم بالمحل','جهاز واحد فقط يمكنه التسجيل',controls?'هذا الجهاز':'جهاز آخر')])}
-      ${sgroup('الاشتراك',[srow('plan','الخطة',paid?'أصناف ومشاركة بلا حد':`الخطة المجانية · حتى ${FREE_PRODUCTS} صنفاً وشريكين`,paid?'الاشتراك الشهري':'مجانية',paid?'ok':'')])}
+      ${sgroup('الاشتراك',[srow('plan','الخطة',paid?'مبيعات وشركاء بلا حدود':'الخطة المجانية · 600 مبيعة شهريًا وشريكان',paid?'الاشتراك الشهري':'مجانية',paid?'ok':'')])}
       ${sgroup('التطبيق',[srow('faq','الأسئلة الشائعة','',''),srow('support','الدعم الفني','',''),srow('privacy','سياسة الخصوصية','','')])}
       ${sgroup('',[srow('logout','تسجيل الخروج','',''),srow('delete','حذف المحل والحساب','يحذف كل البيانات نهائياً','')])}`,'',settingsFrom);
     if(theme?.controller)renderThemeSettings({container:app.querySelector('[data-appearance]'),controller:theme.controller,isCurrent:()=>alive()&&page==='settings'});
@@ -838,17 +839,17 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme}){
     app.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>actions[b.dataset.s]?.());
   }
   function sharePage(){
-    const s=sharing||{},pin=s.share_pin&&/^\d{4}$/.test(s.share_pin)?s.share_pin:'',paid=hasActiveSubscription({...project,...s});
+    const s=sharing||{},pin=s.share_pin&&/^\d{4}$/.test(s.share_pin)?s.share_pin:'';
     const sees=[['✓','قيمة المحل وحسابات الشركاء'],['✓','المبيعات والتقارير والأرباح'],['✓','البضاعة والديون'],['✗','يبيع أو يسجّل أو يعدّل','التسجيل لصاحب المحل فقط']];
     settingsShell('مشاركة المحل',`<h2>رمز المشاركة</h2><p class="muted">شاركه مع شركائك. يدخلون به من «عندي رمز مشاركة» في شاشة البداية.</p>
       <div class="op-card op-code"><b dir="ltr">${pin?pin.split('').join('  '):'— — — —'}</b><small class="muted">${pin?'رقم من 4 خانات اخترته بنفسك':'لم تفعّل المشاركة بعد'}</small></div>
       <div class="op-card"><b>ماذا يرى الشريك</b>${sees.map(x=>`<div class="op-row"><span>${e(x[1])}${x[2]?`<br><small class="muted">${e(x[2])}</small>`:''}</span><b class="${x[0]==='✓'?'ok':'danger'}">${x[0]}</b></div>`).join('')}</div>
-      <div class="op-card"><b>${paid?'ضمن اشتراكك':'ميزة في الاشتراك الشهري'}</b><small class="muted">المشاركة ميزة في الاشتراك الشهري. إذا انتهى الاشتراك، لا يقدر الشركاء يدخلون حتى تجدّده.</small></div>`,
-      pin?'<button class="primary" data-share-pin>مشاركة الرمز</button><button class="outline" data-change-pin>تغيير الرمز</button>':`<button class="primary" data-enable>${paid?'تفعيل المشاركة':'عرض الاشتراك'}</button>`);
+      <div class="op-card"><b>متاحة في الخطتين</b><small class="muted">المشاركة متاحة مجانًا. الشريك يدخل للمشاهدة فقط.</small></div>`,
+      pin?'<button class="primary" data-share-pin>مشاركة الرمز</button><button class="outline" data-change-pin>تغيير الرمز</button>':'<button class="primary" data-enable>تفعيل المشاركة</button>');
     const edit=()=>{try{const d=openProjectSharing({api,project:{...project,...s},mode:'owner',isCurrent:alive});d?.addEventListener?.('close',()=>{sharing=null;api.sharingProject(project.id).then(v=>{sharing=v;if(alive()&&page==='set_share')sharePage();}).catch(()=>{});});}catch(error){showError(friendly(error));}};
     app.querySelector('[data-share-pin]')?.addEventListener('click',async()=>{const text=`رمز مشاركة محل ${project.name||''}: ${pin}`;try{if(navigator.share)await navigator.share({text});else{await navigator.clipboard.writeText(pin);say('تم نسخ الرمز');}}catch{}});
     app.querySelector('[data-change-pin]')?.addEventListener('click',edit);
-    app.querySelector('[data-enable]')?.addEventListener('click',()=>paid?edit():plans());
+    app.querySelector('[data-enable]')?.addEventListener('click',edit);
     if(!sharing)api.sharingProject(project.id).then(v=>{sharing=v||{};if(alive()&&page==='set_share')sharePage();}).catch(error=>showError(friendly(error)));
   }
   function devicePage(){
@@ -885,7 +886,7 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme}){
     if(!state)return frame('<p>تعذر تحميل بيانات المحل</p>','<button class="primary" data-retry>إعادة المحاولة</button>'),on('[data-retry]',()=>reload(page));
     if(state.pending)return pending();
     if(page==='inventory')return dailyInventory();
-    ({debts,partners:()=>partners(false),capital:()=>partners(true),retained,review,sale,purchase,profits:()=>profits(null),statement:()=>profits(selectedPartner),accounts:accountsPage,history,customers:()=>debtsPage('customers'),suppliers:()=>debtsPage('suppliers'),reports:reportsPage,plans:plansPage}[page]||cashier)();
+    ({debts,partners:()=>partners(false),capital:()=>partners(true),retained,review,sale,purchase,profits:()=>profits(null),statement:()=>profits(selectedPartner),accounts:accountsPage,history,customers:()=>debtsPage('customers'),suppliers:()=>debtsPage('suppliers'),reports:reportsPage,plans:plansPage,my_subscription:mySubscriptionPage}[page]||cashier)();
   }
   app.innerHTML='<section class="op-app"><p class="op-lead">جارٍ تحميل بيانات المحل…</p></section>';
   run(guardedLoad,value=>{state=value;

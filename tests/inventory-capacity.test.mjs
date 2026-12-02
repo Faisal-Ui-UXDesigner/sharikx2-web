@@ -1,14 +1,14 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import {inventoryCreationCapacity as capacity,FREE_INVENTORY_LIMIT} from '../inventory-capacity.js';
 const now=Date.parse('2026-10-13T12:00:00Z'),projectId='p';
-test('native free inventory boundary permits twenty-four and rejects twenty-five',()=>{
- assert.equal(FREE_INVENTORY_LIMIT,25);for(const count of [0,24])assert.equal(capacity({count,projectId,now}).allowed,true);for(const count of [25,26,1000])assert.equal(capacity({count,projectId,now}).allowed,false);
+test('current server policy allows unlimited inventory in both plans',()=>{
+ assert.equal(FREE_INVENTORY_LIMIT,null);for(const count of [0,24])assert.equal(capacity({count,projectId,now}).allowed,true);for(const count of [25,26,1000])assert.equal(capacity({count,projectId,now}).allowed,true);
 });
-test('free trial suspended and unknown status never grant unlimited inventory',()=>{
- for(const subscription_status of ['free','trial','suspended','unknown',undefined])assert.equal(capacity({count:25,projectId,now,project:{id:projectId,subscription_status}}).allowed,false);
+test('inventory does not depend on subscription status',()=>{
+ for(const subscription_status of ['free','trial','suspended','unknown',undefined])assert.equal(capacity({count:25,projectId,now,project:{id:projectId,subscription_status}}).allowed,true);
 });
-test('native paid expiry is strict at exact boundary and one millisecond later remains eligible',()=>{
- for(const [expires,allowed] of [[now,false],[now-1,false],[now+1,true]])assert.equal(capacity({count:25,projectId,now,project:{id:projectId,subscription_status:'active',subscription_expires_at:expires}}).allowed,allowed);
+test('expired and active subscriptions both retain unlimited inventory',()=>{
+ for(const [expires,allowed] of [[now,true],[now-1,true],[now+1,true]])assert.equal(capacity({count:25,projectId,now,project:{id:projectId,subscription_status:'active',subscription_expires_at:expires}}).allowed,allowed);
 });
 test('native indefinite active subscription accepts absent zero and negative finite expiry',()=>{
  for(const expires of [undefined,null,'',0,-1])assert.equal(capacity({count:100,projectId,now,project:{id:projectId,subscription_status:'active',subscription_expires_at:expires}}).allowed,true);

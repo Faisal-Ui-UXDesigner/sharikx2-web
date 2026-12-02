@@ -1,10 +1,10 @@
-import {hasActiveSubscription} from './subscription.js';
 export function sharingAccess(project,projectId,mode,now=Date.now()){
  if(mode!=='owner'||typeof projectId!=='string'||!projectId.trim()||project?.id!==projectId)throw new Error('مشاركة المشروع متاحة للمالك الحالي فقط');
  if(!Number.isFinite(now)||project.archived_at)throw new Error('المشروع غير متاح للمشاركة');
  const expiry=project.subscription_expires_at;
  if(expiry!==undefined&&expiry!==null&&expiry!==''&&!(typeof expiry==='number'?Number.isFinite(expiry):Number.isFinite(Date.parse(expiry))))throw new Error('تاريخ الاشتراك غير صالح');
- if(!hasActiveSubscription(project,now))throw new Error('مشاركة المشروع متاحة مع الاشتراك الشهري الفعّال فقط');
+ // Current server policy makes sharing available in both plans. Ownership,
+ // device control and unique PIN validation still run on the server.
 }
 export function sharePin(value){if(typeof value!=='string'||!/^\d{4}$/.test(value))throw new Error('أدخل رمز مشاركة من أربعة أرقام');return value;}
 export function sharingProjectResult(rows,projectId){

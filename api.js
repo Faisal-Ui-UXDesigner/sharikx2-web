@@ -29,6 +29,11 @@ export function netMonthlySales(rows) {
   return rows.filter(r => !['pending','cancelled'].includes(r.status)).reduce((sum,r) => sum + Number(r.total || 0),0);
 }
 export class Api {
+  async planUsage(projectId){
+    const generation=this.generation;
+    const result=await this.rpc('sharikx2_plan_usage_v2',{p_project_id:projectId});
+    this.assertGeneration(generation);return result;
+  }
   receiptBlob(options){return downloadReceipt(this,options);}
   receiptOwner(target){return receiptOwner(this,target);}
   receiptRecord(target){return receiptRecord(this,target);}

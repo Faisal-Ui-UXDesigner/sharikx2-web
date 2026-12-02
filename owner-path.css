@@ -282,3 +282,15 @@
 .business-type-dialog [role=alert]{font-size:13px;color:var(--red)}.business-type-dialog [role=alert]:empty{display:none}
 
 .owner-device-current .op-row{gap:12px;flex-wrap:wrap;padding-block:8px}.owner-device-current small{display:block;margin-top:4px}.owner-device-current .op-row>b{font-size:13px}.owner-device-request .op-row{flex-wrap:wrap;gap:8px}.owner-device-request .op-row button{flex:1;min-height:44px;font-size:12px}
+
+/* Report controls follow the current Android day/period layout. */
+.op-app .report-tabs{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:16px}
+.op-app .report-tabs button{min-height:46px}
+.native-report-dates{display:grid;gap:12px;margin-block:12px}.native-report-dates label{min-width:0;font-size:13px}.native-report-dates input{display:block;box-sizing:border-box;width:100%;min-width:0;min-height:48px;margin-top:6px;direction:ltr}
+@media(min-width:360px){.native-report-dates.is-range{grid-template-columns:1fr 1fr}}
+.native-report-filter{display:flex;align-items:center;gap:10px;width:100%;min-height:48px;margin-top:6px;text-align:right}
+.native-report-filter-dialog{width:min(100% - 24px,440px);box-sizing:border-box;max-height:90dvh;overflow:auto;border:1px solid var(--border);border-radius:24px;padding:20px;background:var(--panel);color:var(--text);font-family:inherit}
+.native-report-filter-dialog h2{font-size:19px}.native-report-filter-dialog [role=group]{display:grid;gap:8px;margin-block:16px}.native-report-filter-dialog button{min-height:48px;text-align:right}.native-report-filter-dialog button[aria-pressed=true]{border-color:var(--primary);background:var(--surface);font-weight:700}.native-report-filter-dialog [data-close]{width:100%;text-align:center}
+.monthly-plan-hero{text-align:center;padding:24px 18px!important}.monthly-plan-hero>span{display:block;color:var(--primary)}.monthly-plan-hero h2{font-size:23px;margin-block:8px}.monthly-plan-hero>strong{display:block;font-size:22px;margin-block:12px}.monthly-plan-hero.is-paid{background:linear-gradient(135deg,var(--surface),var(--panel));border-color:var(--primary)}
+.monthly-plan-hero progress{display:block;width:100%;height:10px;margin-block:16px;accent-color:var(--primary);border:0;border-radius:10px;overflow:hidden}.monthly-plan-hero progress::-webkit-progress-bar{background:var(--border);border-radius:10px}.monthly-plan-hero progress::-webkit-progress-value{background:var(--primary);border-radius:10px}.monthly-plan-hero progress::-moz-progress-bar{background:var(--primary);border-radius:10px}
+.monthly-plan-benefits{display:grid;grid-template-columns:1fr 1fr;gap:12px}.monthly-plan-benefits .panel{min-width:0;padding:16px;text-align:center}.monthly-plan-benefits strong{display:block;margin-top:10px;font-size:18px}.monthly-plan-feature{display:flex;gap:10px;align-items:center;font-size:14px}.monthly-plan-feature>span{color:var(--profit)}[data-my-subscription]>[data-plan-upgrade]{width:100%;min-height:50px}

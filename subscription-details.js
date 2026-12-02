@@ -3,8 +3,9 @@ import {hasActiveSubscription} from './subscription.js';
 export const SUBSCRIPTION_SETTINGS_PATH='/rest/v1/sharikx2_payment_settings?id=eq.1&select=subscription_price_usd,bank_name,bank_account_number,bank_iban,bank_phone,wallet_name,wallet_phone&limit=1';
 export const SUBSCRIPTION_FEATURES=Object.freeze([
  ['حفظ المعلومات والحسابات','دائم','دائم'],['عدد الشركاء','2','غير محدود'],
- ['المبيعات اليومية','100','غير محدود'],['أصناف البضاعة','25','غير محدود'],
- ['عدد الموردين','5','غير محدود'],['تقارير شاملة','غير متاح','متاح'],['مشاركة المشروع','غير متاح','غير محدود']
+ ['المبيعات الشهرية','600','غير محدود'],['المشتريات','غير محدود','غير محدود'],
+ ['أصناف البضاعة','غير محدود','غير محدود'],['عدد الموردين','غير محدود','غير محدود'],
+ ['ديون الزبائن','غير محدود','غير محدود'],['تقارير شاملة','متاح','متاح'],['مشاركة المشروع','متاح','متاح']
 ].map(row=>Object.freeze(row)));
 const invalid=()=>Error('تعذر التحقق من بيانات الاشتراك؛ أعد تحميلها قبل التحويل');
 export function subscriptionPaymentSettings(rows){
@@ -32,10 +33,5 @@ export function subscriptionStatus(project,now=Date.now()){
   action:expired?'إعادة الاشتراك':active?(nearExpiry?'تجديد الاشتراك':''):'عرض المزايا والاشتراك'});
 }
 export function subscriptionLimits(active){
- return Object.freeze([
-  ['الشركاء',active?'غير محدود':'2'],['أصناف البضاعة',active?'غير محدود':'25'],
-  ['المبيعات اليومية',active?'غير محدود':'100'],['الموردون',active?'غير محدود':'5'],
-  ['ديون الزبائن',active?'غير محدود':'10 زبائن'],['مشاركة المشروع',active?'متاحة':'غير متاحة'],
-  ['التقارير الشاملة',active?'متاحة':'غير متاحة']
- ].map(row=>Object.freeze(row)));
+ return Object.freeze(SUBSCRIPTION_FEATURES.slice(1).map(([title,free,paid])=>Object.freeze([title,active?paid:free])));
 }

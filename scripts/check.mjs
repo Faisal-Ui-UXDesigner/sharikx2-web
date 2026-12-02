@@ -149,6 +149,7 @@ run(['tests/partner-operating-account-browser-smoke.mjs']);
 run(['tests/project-sharing-browser-smoke.mjs']);
 run(['tests/onboarding-distribution-browser-smoke.mjs']);
 run(['tests/reports-settings-browser-smoke.mjs']);
+run(['tests/native-report-plan-browser-smoke.mjs']);
 run(['tests/project-phone-region-browser-smoke.mjs']);
 run(['tests/owner-account-statement-browser-smoke.mjs']);
 run(['tests/owner-account-manager-browser-smoke.mjs']);

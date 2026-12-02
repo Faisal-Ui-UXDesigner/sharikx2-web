@@ -28,11 +28,11 @@ try{
     mountOwnerPath({app:document.querySelector('#app'),api,project,notice:()=>{},theme:{controller,mode:()=>controller.get()}});
    },ownerState());
    await page.locator('[data-nav=reports]').click();await page.locator('.report-net').waitFor();
-   assert.equal(await page.locator('h1').count(),1);assert.equal(await page.locator('[data-screen-heading],.report-tabs,.report-accounts').count(),0);
+   assert.equal(await page.locator('h1').count(),1);assert.equal(await page.locator('[data-screen-heading],.report-accounts,.report-period-action').count(),0);assert.equal(await page.locator('.report-tabs').count(),1);
    assert.equal(await page.locator('[data-end]').count(),0);
-   await page.locator('.report-period-action').click();await page.locator('[data-end]').waitFor();
-   assert.equal(await page.locator('[data-type]').count(),1);assert.match(await page.locator('.report-net').innerText(),/0/);
-   await page.locator('.report-period-action').click();await page.locator('.report-net').waitFor();assert.equal(await page.locator('[data-end]').count(),0);
+   await page.locator('[data-mode=range]').click();await page.locator('[data-end]').waitFor();
+   assert.equal(await page.locator('[data-report-filter]').count(),1);assert.match(await page.locator('.report-net').innerText(),/0/);
+   await page.locator('[data-mode=day]').click();await page.locator('.report-net').waitFor();assert.equal(await page.locator('[data-end]').count(),0);
    for(const width of [320,390,1440]){
     await page.setViewportSize({width,height:844});await page.evaluate(()=>document.fonts.ready);
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
@@ -41,9 +41,11 @@ try{
    await mkdir('tests/screenshots/reports-settings',{recursive:true});await page.screenshot({path:`tests/screenshots/reports-settings/${engine}-reports.png`,fullPage:true});
    await page.evaluate(()=>{project.subscription_status='inactive';project.subscription_expires_at='2000-01-01';});
    await page.locator('[data-nav=cashier]').click();await page.locator('[data-nav=reports]').click();
-   await page.locator('.report-period-action').click();await page.locator('dialog[open]').waitFor();
-   assert.equal(await page.locator('[data-end]').count(),0);
-   await page.locator('dialog [data-close]').click();
+   await page.locator('[data-mode=range]').click();await page.locator('[data-end]').waitFor();
+   await page.locator('[data-report-filter]').click();assert.equal(await page.locator('[data-filter]').count(),7);
+   await page.locator('[data-filter="ديون الزبائن"]').click();await page.waitForFunction(()=>document.querySelector('[data-summary]').textContent.includes('صافي تغيّر الدين'));
+   await page.locator('[data-mode=day]').click();await page.locator('.report-net').waitFor();
+   await page.locator('[data-mode=range]').click();await page.waitForFunction(()=>document.querySelector('[data-summary]').textContent.includes('صافي تغيّر الدين'));
    await page.locator('[data-nav=cashier]').click();await page.locator('[data-menu]').click();
    assert.equal(await page.locator('[data-theme-mode]').count(),3);
    await page.locator('[data-theme-mode=system]').click();assert.equal(await page.evaluate(()=>controller.preference()),'system');
@@ -56,7 +58,7 @@ try{
    }
    await page.setViewportSize({width:390,height:844});await page.screenshot({path:`tests/screenshots/reports-settings/${engine}-settings.png`,fullPage:true});
    assert.equal(await page.evaluate(()=>writes),0);assert.deepEqual(errors,[]);
-   console.log(`PASS ${engine}: native owner report heading/calendar, paid range/free lock, unchanged zero totals, settings automatic/light/dark and live OS changes, RTL 320/390/1440, zero writes`);
+   console.log(`PASS ${engine}: native owner report tabs/quick dates, free period reports and seven filters with independent tab state, unchanged zero totals, settings automatic/light/dark and live OS changes, RTL 320/390/1440, zero writes`);
   }finally{await browser.close();}
  }
 }finally{await preview.close();}

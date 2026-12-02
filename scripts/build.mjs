@@ -25,6 +25,7 @@ for(const file of ['owner-account-manager.js','owner-account-manager-ui.js'])awa
 for(const file of ['shop-business-type.js','shop-business-type-ui.js'])await copyFile(file,`dist/${file}`);
 for(const file of ['owner-device-control.js','owner-device-control-ui.js'])await copyFile(file,`dist/${file}`);
 await copyFile('shared-report.js','dist/shared-report.js');
+for(const file of ['native-report.js','native-report-state.js','native-report-ui.js','monthly-plan.js','monthly-plan-ui.js'])await copyFile(file,`dist/${file}`);
 await copyFile('purchase-form-ui.js','dist/purchase-form-ui.js');
 await copyFile('purchase-line-form-ui.js','dist/purchase-line-form-ui.js');
 await copyFile('purchase-inline-entry-ui.js','dist/purchase-inline-entry-ui.js');

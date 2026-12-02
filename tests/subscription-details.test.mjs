@@ -22,7 +22,7 @@ test('native subscription active boundary, ceil days and three-day renewal thres
 });
 test('native active-without-expiry retains its original zero-day renewal presentation; free limits remain separate',()=>{
  const value=subscriptionStatus({subscription_status:'active'},now);assert.equal(value.active,true);assert.equal(value.daysLeft,0);assert.equal(value.nearExpiry,true);assert.equal(value.showExpiry,false);
- const free=subscriptionStatus({subscription_status:'trial'},now);assert.equal(free.active,false);assert.equal(free.expired,false);assert.equal(free.action,'عرض المزايا والاشتراك');assert.equal(subscriptionLimits(false).find(row=>row[0]==='ديون الزبائن')[1],'10 زبائن');assert.ok(subscriptionLimits(true).every(Object.isFrozen));assert.equal(SUBSCRIPTION_FEATURES.length,7);assert.ok(Object.isFrozen(SUBSCRIPTION_FEATURES));
+ const free=subscriptionStatus({subscription_status:'trial'},now);assert.equal(free.active,false);assert.equal(free.expired,false);assert.equal(free.action,'عرض المزايا والاشتراك');assert.equal(subscriptionLimits(false).find(row=>row[0]==='ديون الزبائن')[1],'غير محدود');assert.ok(subscriptionLimits(true).every(Object.isFrozen));assert.equal(SUBSCRIPTION_FEATURES.length,9);assert.ok(Object.isFrozen(SUBSCRIPTION_FEATURES));
 });
 test('invalid time data cannot appear as an active header or grant an entitlement',()=>{
  assert.throws(()=>subscriptionStatus({},NaN));assert.throws(()=>subscriptionStatus({subscription_expires_at:'bad'},now));
