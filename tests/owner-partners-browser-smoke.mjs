@@ -53,7 +53,7 @@ try{
    await page.keyboard.press('Escape');
    await page.locator('[data-statement=p]').click();
    assert.match(await page.locator('.op-body').innerText(),/حساب فيصل/);
-   assert.equal(await page.locator('.partner-detail-row').count(),8);
+   assert.equal(await page.locator('.partner-detail-row').count(),5);await page.locator('[data-expand-partner]').click();assert.equal(await page.locator('.partner-detail-row').count(),8);
    await page.locator('[data-backp]').click();
    assert.equal(await page.locator('[data-partner-filter=balances]').getAttribute('aria-pressed'),'true');
    await mkdir('tests/screenshots/owner-partners',{recursive:true});

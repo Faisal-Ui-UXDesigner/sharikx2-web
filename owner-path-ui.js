@@ -1,3 +1,8 @@
+import {checkedPartnerSetup,proposedSetupCapital,setupTotalMatches} from './owner-partner-setup.js';
+import {partnerEntryAvailability} from './owner-partner-entry.js';
+import {renderPartnerEntry,partnerEntryReviewMarkup} from './owner-partner-entry-ui.js';
+import {openingStockMarkup,bindOpeningStockList,openingReviewMarkup} from './opening-stock-ui.js';
+import {openingReviewBatch,canEditOpeningReview,openingEnteredValue} from './opening-stock-view.js';
 import {createLoadingController} from './loading-ui.js';
 import {createOwnerDeviceControl} from './owner-device-control.js';
 import {ownerDeviceBanner,ownerDeviceDetails} from './owner-device-control-ui.js';
@@ -41,14 +46,15 @@ import {cashierActions,listSkeleton,pageTitle,subscribeLabel} from './primary-pa
 import {renderInventory} from './inventory-ui.js';
 import {createInventoryViewStore} from './inventory-view-state.js';
 
+const openingMoney=v=>v===null||v===undefined||v===''?'—':fmt(v,7);
 const m=v=>v===null||v===undefined||v===''?'—':fmt(v,2);
 const e=escape;
 const STATUS={done:'مكتمل',in_progress:'قيد الاستكمال',not_started:'لم تكتبه بعد'};
-const ERRORS={DEVICE_STILL_ACTIVE:'الجهاز القديم ظهر خلال آخر 24 ساعة. اطلب نقل التحكم ووافق عليه منه.',OWNER_REQUIRED:'هذا الحساب ليس مالك المحل.',STALE_REVISION:'تغيّرت بيانات المحل. أعد التحميل وراجع.',INSUFFICIENT_STOCK:'الكمية أكثر من المتاح.',FREE_PLAN_LIMIT:'وصلت حد الخطة المجانية.'};
+const ERRORS={FREE_PARTNER_LIMIT:'الخطة المجانية تسمح بشريكين فعالين. اشترك لإضافة شريك آخر.',INSUFFICIENT_PARTNER_CAPITAL:'رأس المال المنقول أكبر من رصيد الشريك. أعد مراجعة المبالغ.',EXPLICIT_SHARES_REQUIRED:'أدخل نسبًا صريحة لكل الشركاء ومجموعها 100%.',INVALID_CAPITAL_TRANSFER:'راجع مبالغ رأس المال المنقولة من الشركاء.',REVISION_CHANGED:'تغيّرت بيانات المحل. أعد تحميلها وراجع المبالغ والنسب.',DEVICE_STILL_ACTIVE:'الجهاز القديم ظهر خلال آخر 24 ساعة. اطلب نقل التحكم ووافق عليه منه.',OWNER_REQUIRED:'هذا الحساب ليس مالك المحل.',STALE_REVISION:'تغيّرت بيانات المحل. أعد التحميل وراجع.',INSUFFICIENT_STOCK:'الكمية أكثر من المتاح.',FREE_PLAN_LIMIT:'وصلت حد الخطة المجانية.'};
 const friendly=error=>{const raw=String(error?.message||error||'');for(const [code,text] of Object.entries(ERRORS))if(raw.includes(code))return text;
   if(/[؀-ۿ]/.test(raw))return raw;return 'تعذر إكمال الطلب. تحقق من الاتصال وحاول مرة ثانية.';};
 const dec=v=>{const n=Number(v);return Number.isFinite(n)?n:0;};
-const sum2=values=>Math.round(values.reduce((a,v)=>a+Math.round(dec(v)*100),0))/100;
+const sum2=values=>decimalSum(values.map(dec));
 const saleTotalLabel=(subtotal,raw)=>{try{return m(ownerSaleTotal(subtotal,number(raw||'0',2,'1000000000000')));}catch{return 'راجع الخصم';}};
 
 export function mountOwnerPath({app,api,project,onExit,notice,theme}){
@@ -56,11 +62,12 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme}){
   const devices=createOwnerDeviceControl({api,projectId:project.id,deviceId:device,storage:window.localStorage});
   const moneyFlow=createOpeningMoney({api,project:project.id,device}),stockFlow=createOpeningStock({api,project:project.id,device});
   let reportState=createReportState(),debtData=null,deviceInfo=null;
+  const stockFilter={query:'',category:''};
   const supplierView={query:'',archived:false,limit:20};
   const customerView={query:'',archived:false,limit:20};
   const inventoryView=createInventoryViewStore();
-  let partnerHistoryFilter='all';
-  let state=null,page='cashier',busy=false,closed=false,selectedPartner=null,moneyState=null,stockState=null,stockSelected=new Set(),returnTo='cashier';
+  let partnerHistoryFilter='all',partnerEntryStage=0,partnerExpanded=false;
+  let state=null,page='cashier',busy=false,closed=false,selectedPartner=null,moneyState=null,stockState=null,stockReviewOpen=false,returnTo='cashier';
   const alive=()=>!closed&&app.isConnected;
   const say=text=>notice?.(text);
   function showError(text){const node=app.querySelector('[data-error]');if(node){node.textContent=text;node.hidden=false;node.scrollIntoView({block:'nearest'});}else say(text);}
@@ -96,7 +103,7 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme}){
   const post=(action,values,target)=>run(()=>flow.command(action,values),()=>{say('تم الحفظ');reload(target);});
 
   // ---------- shared pieces ----------
-  const title=()=>({money:'الفلوس',goods:'البضاعة الموجودة',debts:'ديون قديمة',partners:'جهّز محلك',capital:'جهّز محلك',retained:'جهّز محلك',review:'مراجعة محلك',sale:'مبيعة جديدة',profits:'الشركاء',statement:'تفاصيل الحساب',accounts:'الحسابات',history:'سجل العمليات',purchase:'تسجيل فاتورة شراء',customers:'ديون الزبائن',suppliers:'حسابات الموردين',reports:'التقارير',plans:'الاشتراك',my_subscription:'اشتراكي'}[page]||'الكاشير');
+  const title=()=>({money:'الفلوس',goods:'البضاعة الموجودة',debts:'ديون قديمة',partners:'جهّز محلك',capital:'جهّز محلك',retained:'جهّز محلك',review:'مراجعة محلك',sale:'مبيعة جديدة',profits:'الشركاء',statement:'تفاصيل الحساب',accounts:'الحسابات',history:'سجل العمليات',purchase:'تسجيل فاتورة شراء',customers:'ديون الزبائن',suppliers:'حسابات الموردين',reports:'التقارير',plans:'الاشتراك',my_subscription:'اشتراكي',partner_entry:'إضافة شريك'}[page]||'الكاشير');
   const primaryPage=()=>['inventory','profits','accounts','reports'].includes(page);
   const home=()=>page==='cashier'||primaryPage();
   function header(){
@@ -148,6 +155,7 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme}){
   const planRow=()=>`<div class="op-plan"><b class="${hasActiveSubscription(project)?'ok':''}">${planLabel()}</b><button class="subscription-cta" data-plans>${subscribeLabel(hasActiveSubscription(project)?'تفاصيل الاشتراك':'اشترك الآن')}</button></div>`;
   const on=(selector,handler)=>app.querySelectorAll(selector).forEach(node=>node.addEventListener('click',event=>{if(!busy)handler(node,event);}));
   function back(){if(busy)return say('انتظر حتى ينتهي الطلب الحالي');
+    if(page==='partner_entry'){if(partnerEntryStage>0){partnerEntryStage--;return render();}return go('profits');}
     ({statement:()=>go('profits'),capital:()=>go('partners'),retained:()=>go('capital'),sale:()=>go('cashier'),purchase:()=>go('cashier'),history:()=>go('cashier'),plans:()=>go('cashier'),customers:()=>go('cashier'),suppliers:()=>go('cashier'),money:()=>reload(returnTo),goods:()=>reload(returnTo),review:()=>go('cashier'),debts:()=>go('cashier'),partners:()=>go('cashier')}[page]||(()=>go('cashier')))();}
 
   // ---------- dialogs ----------
@@ -266,36 +274,48 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme}){
       onSaved:()=>{if(isCurrent())dailyInventory();},onPlans:plans,ownerPathDevice:device,
       onCreate:barcode=>newProduct(barcode,'inventory')});
   }
-  function openGoods(from){returnTo=from;page='goods';stockSelected=new Set();run(stockFlow.load,value=>{stockState=value;render();});}
+  function runStock(work,done){
+    return run(async()=>{try{return await work();}catch(error){const fresh=stockFlow.snapshot();if(Array.isArray(fresh.products))stockState=fresh;throw error;}},done);
+  }
+  function openGoods(from){returnTo=from;page='goods';stockReviewOpen=false;runStock(stockFlow.load,value=>{stockState=value;render();});}
+  function reviewStock(ids){
+    runStock(()=>stockFlow.prepare(ids),value=>{
+      if(value.status==='confirmed'||value.status==='review_reset'){if(value.status==='review_reset')say('أُغلقت المراجعة السابقة. راجع الأصناف من جديد.');openGoods(returnTo);}
+      else{stockState=stockFlow.snapshot();stockReviewOpen=true;render();}
+    });
+  }
+  function editReviewedStock(id){
+    runStock(async()=>{const result=await stockFlow.cancel();const fresh=await stockFlow.load();return {result,fresh};},({result,fresh})=>{
+      stockState=fresh;stockReviewOpen=false;render();
+      if(!canEditOpeningReview(result,fresh,id)){say('لم يُفتح التعديل؛ تحقق من حالة الطلب والصنف أولًا.');return;}
+      stockEditor(fresh.products.find(row=>row.product.id===id));
+    });
+  }
   function goods(){
-    const s=stockState;if(!s)return frame('<p>جارٍ التحميل…</p>');
-    if(s.pending?.preview){
-      const lines=s.pending.preview.lines;
-      return frame(`<h2>تأكيد الرصيد</h2><p class="muted">راجع الرصيد قبل التأكيد. لا نسجّل شراء أو حركة فلوس.</p>${lines.map(l=>`<div class="op-card"><b>${e(l.name)}</b><small class="muted">المعدود: ${e(l.counted_quantity)} · المسجّل: ${e(l.registered_quantity)}<br>الفرق الذي نضيفه: ${e(l.opening_quantity)} ${e(l.unit||'')}</small><div class="op-row"><span>قيمة البضاعة السابقة</span><b>${m(l.opening_value)}</b></div></div>`).join('')}`,
-        '<button class="primary" data-commit>تأكيد الرصيد</button><button class="outline" data-cancel>رجوع</button>'),
-        on('[data-commit]',()=>run(()=>stockFlow.commit(s.pending.preview.review_token),()=>{say('تم تأكيد الرصيد');openGoods(returnTo);})),
-        on('[data-cancel]',()=>run(async()=>{await stockFlow.cancel();return stockFlow.load();},v=>{stockState=v;stockSelected=new Set();render();}));
+    const s=stockState;if(!s){frame('<p>تعذر تحميل البضاعة</p><button class="outline" data-stock-retry>إعادة المحاولة</button>');on('[data-stock-retry]',()=>openGoods(returnTo));return;}
+    if(stockReviewOpen&&s.pending?.preview){
+      frame(openingReviewMarkup(s.pending.preview),'<button class="primary" data-commit>تأكيد الرصيد</button><button class="outline" data-back-stock-list>رجوع للبضاعة</button>');
+      on('[data-commit]',()=>runStock(()=>stockFlow.commit(s.pending.preview.review_token),()=>{say('تم تأكيد الرصيد');openGoods(returnTo);}));
+      on('[data-back-stock-list]',()=>{stockReviewOpen=false;render();});
+      on('[data-review-edit]',node=>editReviewedStock(node.dataset.reviewEdit));return;
     }
-    const products=s.products,saves=Object.keys(s.saves||{});
-    const body=!products.length?`<h2>سجّل البضاعة التي عندك الآن</h2><p class="muted">ابدأ بالأصناف الأكثر بيعاً، وأكمل الباقي في وقتك.</p><div class="op-note"><b>هذه البضاعة الموجودة في محلك قبل البداية</b><small>البضاعة التي تشتريها لاحقاً من مورد سجّلها كفاتورة شراء، وليس هنا.</small></div><p class="op-empty">لم تسجّل أي صنف بعد<br><small>لكل صنف: الكمية التي عددتها وسعر شراء الوحدة. تقدر تبيع الصنف بعد تأكيد رصيده.</small></p>`
-      :`<div class="op-note"><small>قيمة البضاعة المؤكدة بسعر الشراء</small><p class="op-big">${m(s.confirmed_value)}</p><small>${products.length} صنفًا · بلا حد للأصناف</small></div>
-      ${s.pending?'<button class="outline" data-check>تحقق من الطلب السابق</button>':''}
-      ${saves.length?`<p class="op-warn">${saves.length} صنف لم يكتمل حفظه. <button class="ghost small" data-resave>إعادة المحاولة</button></p>`:''}
-      ${products.map(row=>{const p=row.product,confirmed=!!row.confirmation,d=row.draft?.values_json;return `<div class="op-card"><div class="op-row">${productListContent({...p,name:d?.name||p.name})}${!confirmed&&!s.opening_locked?`<input type="checkbox" data-pick="${e(p.id)}" ${stockSelected.has(p.id)?'checked':''} aria-label="تحديد ${e(p.name)}">`:''}</div>
-        ${pill(confirmed?'مؤكد':'بانتظار التأكيد',confirmed?'ok':'')}
-        ${d&&!confirmed?`<small class="muted">${e(d.counted_quantity||'—')} ${e(d.unit||'')} · ${m(d.unit_cost)} للوحدة</small>`:`<small class="muted">الكمية المتاحة: ${e(p.quantity_pieces)} ${e(p.base_unit||'')}</small>`}
-        ${confirmed?`<p><b>${m(row.confirmation.opening_value)}</b></p>`:''}
-        ${!confirmed&&!s.opening_locked?`<button class="outline small" data-edit="${e(p.id)}">مراجعة الرصيد</button>`:''}</div>`;}).join('')}`;
-    frame(body,`${s.opening_locked?'<p class="muted small">أرقام البداية مثبتة. البضاعة الجديدة تدخل بفاتورة شراء.</p>':`<button class="${products.length?'outline':'primary'}" data-add ${s.pending?'disabled':''}>+ إضافة صنف</button>`}
-      ${stockSelected.size?`<button class="primary" data-confirm>تأكيد المحدد (${stockSelected.size})</button>`:''}
-      ${products.length&&!s.opening_locked?'<p class="muted small">تأكيد الرصيد يحتاج اتصال. بعده تقدر تبيع من الصنف، وأي تعديل يدخل كتصحيح ويظهر في السجل.</p>':''}
-`);
-    app.querySelectorAll('[data-pick]').forEach(box=>box.onchange=()=>{box.checked?stockSelected.add(box.dataset.pick):stockSelected.delete(box.dataset.pick);render();});
-    on('[data-add]',()=>stockEditor(null));
-    on('[data-edit]',node=>stockEditor(products.find(r=>r.product.id===node.dataset.edit)));
-    on('[data-confirm]',()=>run(()=>stockFlow.prepare([...stockSelected]),v=>{stockSelected=new Set();if(v.status==='confirmed')openGoods(returnTo);else{stockState=stockFlow.snapshot();render();}}));
-    on('[data-check]',()=>run(()=>stockFlow.prepare([]),v=>{if(v.status==='confirmed')openGoods(returnTo);else{stockState=stockFlow.snapshot();render();}}));
-    on('[data-resave]',()=>run(async()=>{const saves=stockFlow.snapshot().saves;let last;for(const a of Object.values(saves))last=await stockFlow.save(a.values,a.source_token,a.counted_at);return last||stockFlow.load();},v=>{stockState=v;render();}));
+    const {body,footer,view}=openingStockMarkup(s);frame(body,footer);
+    bindOpeningStockList(app,view,stockFilter,item=>{
+      if(busy)return;
+      if(s.pending){
+        if(s.pending.product_ids?.includes(item.id))return reviewStock([]);
+        return sheet('لديك مراجعة رصيد معلقة','<p>استكمل المراجعة الحالية أو ألغها قبل تعديل صنف آخر.</p>',[['استكمال المراجعة',()=>{closeSheet();reviewStock([]);}],['رجوع',closeSheet]]);
+      }
+      if(item.confirmed)return say('رصيد الصنف مؤكد. تعديل الكمية يحتاج مسار تصحيح البضاعة، ولا نعيد تسجيل رصيد البداية.');
+      if(s.saves?.[item.id])return say('تحقق من حفظ الصنف السابق أولًا عبر استكمال الحفظ.');
+      stockEditor(item.server);
+    });
+    on('[data-add]',()=>s.pending?say('استكمل المراجعة السابقة أو ألغها أولًا'):stockEditor(null));
+    on('[data-confirm]',()=>reviewStock(s.pending?[]:openingReviewBatch(view)));
+    on('[data-reset-review]',()=>runStock(async()=>{await stockFlow.cancel();return stockFlow.load();},value=>{stockState=value;render();}));
+    on('[data-resave]',()=>runStock(async()=>{for(const attempt of Object.values(stockFlow.snapshot().saves))await stockFlow.save(attempt.values,attempt.source_token,attempt.counted_at);return stockFlow.load();},value=>{stockState=value;render();}));
+    on('[data-finish]',()=>runStock(stockFlow.finishGoods,()=>{say('تم حفظ اكتمال البضاعة');reload(returnTo);}));
+    on('[data-later]',()=>go(returnTo));
   }
   function stockEditor(row,barcode=''){
     const p=row?.product,d=row?.draft?.values_json||null,id=p?.id||crypto.randomUUID();
@@ -310,7 +330,7 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme}){
       <p class="op-row"><span>قيمة هذا الصنف بسعر الشراء</span><b data-value>—</b></p>
       <details><summary>تفاصيل إضافية اختيارية</summary>${field('barcode','الباركود',d?.barcode?.startsWith('manual-')?'':(d?.barcode||p?.barcode||barcode),'',`dir="ltr" ${p?'readonly':''}`)}${p?'':`<button type="button" class="ghost small" data-scan-code>${icon('scan')} مسح باركود</button>`}${field('category','التصنيف',d?.category||'')}${field('low','تنبيه نقص المخزون',d?.low_stock_level||'','#')}${field('notes','ملاحظات',d?.notes||'')}</details>`,
       [['تأكيد الرصيد',d=>saveStock(d,true)],['حفظ بدون تأكيد',d=>saveStock(d,false)]]);
-    const value=()=>{const q=dec(dlg.querySelector('[name=qty]').value),c=dec(dlg.querySelector('[name=cost]').value);dlg.querySelector('[data-value]').textContent=q&&c?m(Math.round(q*c*100)/100):'—';};
+    const value=()=>{const estimate=openingEnteredValue(dlg.querySelector('[name=qty]').value,dlg.querySelector('[name=cost]').value);dlg.querySelector('[data-value]').textContent=estimate===null?'—':m(estimate);};
     dlg.querySelectorAll('[name=qty],[name=cost]').forEach(i=>i.oninput=value);value();
     const scanCode=dlg.querySelector('[data-scan-code]');
     if(scanCode)scanCode.onclick=()=>{closeSheet();openBarcodeScanner({onDetected:code=>{if(alive())stockEditor(row,code);},isCurrent:alive}).catch(()=>{});};
@@ -323,7 +343,7 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme}){
         if(confirm&&(!values.counted_quantity||!values.unit_cost))throw new Error();}
       catch{return sheetError(dlg,'راجع الاسم والوحدة والأرقام. التأكيد يحتاج الكمية وسعر الشراء.');}
       const counted=d&&d.counted_quantity===values.counted_quantity&&row?.draft?.counted_at?row.draft.counted_at:new Date().toISOString();
-      run(async()=>{await stockFlow.save(values,source,counted);return confirm?stockFlow.prepare([id]):null;},v=>{closeSheet();if(v?.status==='confirmed'||!confirm)openGoods(returnTo);else{stockState=stockFlow.snapshot();render();}});
+      runStock(async()=>{await stockFlow.save(values,source,counted);return confirm?stockFlow.prepare([id]):null;},v=>{closeSheet();if(v?.status==='confirmed'||v?.status==='review_reset'||!confirm)openGoods(returnTo);else{stockState=stockFlow.snapshot();stockReviewOpen=true;render();}});
     }
   }
 
@@ -368,7 +388,7 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme}){
     if(capital){
       const byShare=d.capital_mode==='share',equal=rows.every(r=>r.share===rows[0].share);
       top=`<h2>كيف توزّعون قيمة ما سجّلته بين الشركاء؟</h2><p class="muted">أدخلوا الرصيد المتفق عليه لكل شريك عند البداية. قد يختلف عن نسبة الربح، ولا يشمل ما لم تسجّلوه.</p>
-        ${choice('share','حسب نسبة الربح',equal?`اقتراح: ${m(Math.floor(dec(recorded)*100/Math.max(1,rows.length))/100)} لكل شريك، أكّدوه بأنفسكم`:'اقتراح حسب نسبة كل شريك، أكّدوه بأنفسكم',byShare)}${choice('custom','مبالغ مختلفة','اكتبوا الرصيد المتفق عليه لكل شريك',!byShare)}`;
+        ${choice('share','حسب نسبة الربح',equal?'اقتراح يتوزع حسب النسب مع حفظ المجموع كاملًا، أكّدوه بأنفسكم':'اقتراح حسب نسبة كل شريك، أكّدوه بأنفسكم',byShare)}${choice('custom','مبالغ مختلفة','اكتبوا الرصيد المتفق عليه لكل شريك',!byShare)}`;
     }else{
       const single=d.ownership==='single'||!d.ownership&&rows.length===1&&rows[0].share==='100',multi=d.ownership==='multi'||!d.ownership&&rows.length>1;
       top=`${steps()}<h2>من يملك المحل؟</h2>${choice('single','المحل لشخص واحد','شريك واحد يملك المحل بنسبة 100%',single)}${choice('multi','المحل لعدة شركاء','حدد نسبة كل شريك من الربح',multi)}<p class="muted small">إذا كنت تدير المحل ولست شريكاً، فلا مشكلة. أضف الشركاء فقط.</p>`;
@@ -379,8 +399,8 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme}){
       <div class="op-bar"><i data-bar></i></div><div class="op-row"><b data-total></b>${!capital&&!paid?'<small class="muted">الخطة المجانية: حتى شريكين</small>':''}</div>
       ${capital?'<p class="muted small">المجموع لازم يساوي قيمة ما سجّلته في محلك</p><button class="ghost" data-how>كيف نحسب هذه المبالغ؟</button>':''}`,
       '<button class="primary" data-next>متابعة</button><button class="ghost" data-later>متابعة البيع وأكمل لاحقاً</button>');
-    const recount=()=>{const sum=total(rows,key),target=capital?dec(recorded):100,ok=Math.abs(sum-target)<0.0001;
-      app.querySelector('[data-total]').textContent=capital?`المجموع ${m(sum)} من ${m(recorded)}`:`المجموع ${sum}%`;app.querySelector('[data-total]').className=ok?'ok':'warn';
+    const recount=()=>{const sum=total(rows,key),target=capital?dec(recorded):100,ok=setupTotalMatches(rows,key,capital?recorded:'100');
+      app.querySelector('[data-total]').textContent=capital?`المجموع ${openingMoney(sum)} من ${openingMoney(recorded)}`:`المجموع ${sum}%`;app.querySelector('[data-total]').className=ok?'ok':'warn';
       const bar=app.querySelector('[data-bar]');bar.style.width=`${Math.max(0,Math.min(100,target>0?sum/target*100:0))}%`;bar.className=ok?'ok':'';};
     const save=()=>{flow.draft('partners',d);recount();};
     app.querySelectorAll('[data-name]').forEach(i=>i.oninput=()=>{rows[i.dataset.name].name=i.value;save();});
@@ -389,7 +409,7 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme}){
     on('[data-choice]',node=>{const c=node.dataset.choice;
       if(c==='single'){rows.splice(1);rows[0].share='100';d.ownership='single';}
       else if(c==='multi'){d.ownership='multi';if(rows.length<2)rows.push({id:crypto.randomUUID(),name:'',share:'',capital:''});if(rows[0].share==='100')rows[0].share='';}
-      else if(c==='share'){try{for(const r of rows){const v=Math.round(dec(recorded)*dec(r.share))/100;if(Math.abs(dec(recorded)*dec(r.share)/100-v)>1e-9)throw new Error();r.capital=String(v);}d.capital_mode='share';}catch{return showError('اكتبوا المبالغ المتفق عليها بأنفسكم؛ الاقتراح لا يطابق المبلغ بدقة.');}}
+      else if(c==='share'){try{d.partners=proposedSetupCapital(rows,recorded);d.capital_mode='share';}catch(error){return showError(error.message);}}
       else d.capital_mode='custom';
       flow.draft('partners',d);render();});
     on('[data-add]',()=>{if(rows.length>=2&&!paid)return showError('الخطة المجانية: حتى شريكين. اشترك لإضافة شركاء أكثر.');rows.push({id:crypto.randomUUID(),name:'',share:'',capital:''});flow.draft('partners',d);render();});
@@ -414,11 +434,7 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme}){
     const rate=app.querySelector('[name=rate]');if(rate)rate.oninput=()=>{d.retained_rate=rate.value;keep();};
     const cap=app.querySelector('[name=cap]');cap.oninput=()=>{d.retained_cap=cap.value;keep();};
     on('[data-confirm]',()=>{
-      const values=structuredClone(d);delete values.capital_mode;delete values.retained_mode;delete values.ownership;
-      try{for(const p of values.partners){p.share=number(p.share,4,'101');p.capital=number(p.capital,2,'1000000000000');if(!String(p.name||'').trim())throw new Error();}
-        if(!d.retained_rate&&d.retained_rate!=='0')throw new Error();values.retained_rate=number(d.retained_rate,4,'101');}
-      catch{return showError('أكمل أسماء الشركاء ونسب الربح ومبالغ البداية، واختر حصة المحل.');}
-      try{values.retained_cap=number(cap.value,2,'1000000000000');}catch{app.querySelector('details').open=true;return showError('اكتب السقف الذي تتوقف عنده حصة المحل.');}
+      let values;try{values=checkedPartnerSetup(d,state,cap.value);}catch(error){return showError(error.message);}
       post('partners_save',values,'review');
     });
   }
@@ -430,11 +446,11 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme}){
     const early=s.pre_lock_sales,ops=(s.operations||[]).length;
     frame(`${steps()}<div class="op-banner ${ready?'ok':'warn'}"><b>${ready?'كل الأقسام مكتملة':'أكمل الأقسام غير المكتملة'}</b><small>${ready?'راجع الأرقام. بعد تثبيت أرقام البداية تصبح هذه القيمة أساس رأس مال الشركاء.':'أكمل الأقسام غير المكتملة وراجع مبالغ الشركاء قبل التثبيت.'}</small></div>
       <div class="op-card"><b>أرقام البداية</b>${line('الفلوس','money',sec.money?.confirmed_opening_value)}${line('البضاعة بسعر الشراء','goods',sec.goods?.confirmed_opening_value)}${line('ديون لك على زبائن','debts',s.customers_value)}${line('ديون عليك لموردين','debts',s.suppliers_value)}
-      <div class="op-row"><b>قيمة ما سجّلته في محلك</b><b class="op-big">${m(s.value_recorded_so_far)}</b></div><small class="muted">فلوس + بضاعة بسعر الشراء + ديون لك − ديون عليك. لا يشمل الأثاث والمعدات.</small>
+      <div class="op-row"><b>قيمة ما سجّلته في محلك</b><b class="op-big">${openingMoney(s.value_recorded_so_far)}</b></div><small class="muted">فلوس + بضاعة بسعر الشراء + ديون لك − ديون عليك. لا يشمل الأثاث والمعدات.</small>
       ${dec(s.value_recorded_so_far)<=0?'<p class="op-warn">رأس مال الشركاء غير محسوب. لا تضف مبالغ غير حقيقية لتغيير النتيجة. إذا كانت الأرقام صحيحة، تواصل معنا لمراجعة وضع محلك.</p>':''}</div>
       ${early?.count>0?`<div class="op-card"><b>مبيعات قبل تثبيت النسب</b><div class="op-row"><span class="muted">${e(early.count)} عملية</span><b>ربحها ${m(early.gross_profit)}</b></div><small class="muted">تتوزع على الشركاء بالنسب التي تثبّتها في هذه الصفحة، مرة واحدة عند التثبيت.</small></div>`:''}
       ${ops?`<div class="op-card"><b>عمليات بعد البداية</b><small class="muted">${ops} عملية: مبيعات، مشتريات وغيرها. لا تدخل في رأس المال مباشرة، ونستخدمها لنفصل أرقام البداية عن أرصدتك الحالية.</small></div>`:''}
-      <div class="op-card"><b>الشركاء</b><small class="muted">رأس مال كل شريك ونسبته من الربح</small>${(s.partners||[]).map(p=>`<div class="op-row"><span><b>${e(p.name)}</b> <small class="muted">ربح ${e(p.share)}%</small></span><b>${m(p.capital)}</b></div>`).join('')}
+      <div class="op-card"><b>الشركاء</b><small class="muted">رأس مال كل شريك ونسبته من الربح</small>${(s.partners||[]).map(p=>`<div class="op-row"><span><b>${e(p.name)}</b> <small class="muted">ربح ${e(p.share)}%</small></span><b>${openingMoney(p.capital)}</b></div>`).join('')}
       <label class="op-agree"><input type="checkbox" data-agree> أؤكد أن هذه النسب ومبالغ رأس المال صحيحة</label><button class="ghost small" data-goto="partners">مراجعة</button></div>
       <div class="op-card"><b>حصة المحل من الأرباح</b><div class="op-row"><span class="muted">نسبة تبقى للمحل</span><b>${e(s.retained_rate??0)}%</b></div><div class="op-row"><span class="muted">السقف</span><b>${m(s.retained_cap??0)}</b></div><small class="muted">تنقص من الأرباح القادمة فقط، وليس من رأس مال أي شريك.</small><button class="ghost small" data-goto="retained">مراجعة</button></div>`,
       `<button class="primary" data-lock ${ready&&!s.opening_locked?'':'disabled'}>مراجعة وتثبيت أرقام البداية</button><button class="ghost" data-goto="cashier">متابعة البيع وأكمل لاحقاً</button>`);
@@ -455,7 +471,7 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme}){
   }
   function lockConfirm(preview){
     const people=preview.partners||state.partners||[],early=state.pre_lock_sales;
-    frame(`<h2>تثبيت أرقام البداية؟</h2><p class="op-big">رأس المال ${m(preview.opening_value)}</p><div class="op-card">${people.map(p=>`<div class="op-row"><span>${e(p.name)}</span><b>${m(p.capital)}</b></div>`).join('')}</div>
+    frame(`<h2>تثبيت أرقام البداية؟</h2><p class="op-big">رأس المال ${m(preview.opening_value)}</p><div class="op-card">${people.map(p=>`<div class="op-row"><span>${e(p.name)}</span><b>${openingMoney(p.capital)}</b></div>`).join('')}</div>
       <p class="muted">تثبيت أرقام البداية يعتمد الأرقام ورأس مال الشركاء، ولا يسجّل الأرصدة المؤكدة مرة ثانية.</p>
       ${early?.count>0?`<p><b>مبيعات قبل تثبيت النسب: ${e(early.count)} عملية، ربحها ${m(early.gross_profit)}. تتوزع على الشركاء بالنسب التي تثبّتها الآن.</b></p>`:''}`,
       '<button class="primary" data-commit>تثبيت أرقام البداية</button><button class="ghost" data-cancel>العودة للمراجعة</button>');
@@ -590,13 +606,20 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme}){
 
   // ---------- partners profit, accounts, history (Figma 34–36) ----------
   function profits(partnerId){
-    frame(ownerPartnersMarkup(state,partnerId));
+    frame(ownerPartnersMarkup(state,partnerId,partnerExpanded));
+    const actions=partnerId?app.querySelector('.op-head'):app.querySelector('[data-heading-actions]');
+    if(actions&&state.opening_locked){
+      actions.insertAdjacentHTML('beforeend',partnerId?`<button class="op-icon" data-move="${e(partnerId)}" aria-label="تسجيل حركة للشريك">${icon('plus')}</button>`:`<button class="op-icon" data-add-partner aria-label="إضافة شريك">${icon('plus')}</button><button class="op-icon" data-exit-menu aria-label="خيارات الشركاء">⋮</button>`);
+    }
+    on('[data-add-partner]',startPartnerEntry);
+    on('[data-exit-menu]',()=>sheet('خيارات الشركاء','<p>اختيار الشريك يفتح مراجعة الخروج ولا يسجّل دفعًا.</p>',(state.profit?.partners||[]).map(person=>['إخراج '+person.name,()=>{closeSheet();shareAgreement(person.id);}])));
+    on('[data-expand-partner]',()=>{partnerExpanded=!partnerExpanded;render();});
     const history=app.querySelector('[data-partner-history]');
     if(history)renderOwnerPartnerHistory(history,state,{
-      filter:partnerHistoryFilter,onFilter:value=>{partnerHistoryFilter=value;},
+      partnerId,filter:partnerHistoryFilter,onFilter:value=>{partnerHistoryFilter=value;},
       onExitPayment:id=>{if(!busy)exitPayment(id);}
     });
-    on('[data-statement]',node=>{selectedPartner=node.dataset.statement;go('statement');});
+    on('[data-statement]',node=>{selectedPartner=node.dataset.statement;partnerExpanded=false;go('statement');});
     on('[data-backp]',()=>go('profits'));
     on('[data-approve]',()=>prepareFinance({},'approve'));
     on('[data-move]',node=>partnerMovement(node.dataset.move));
@@ -604,6 +627,26 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme}){
     on('[data-retained-terms]',retainedTerms);
     on('[data-exit]',node=>shareAgreement(node.dataset.exit));
     on('[data-exit-pay]',node=>exitPayment(node.dataset.exitPay));
+  }
+  function startPartnerEntry(){
+    const blocked=partnerEntryAvailability(state);if(blocked)return showError(blocked);
+    const draft=flow.draft('partner_entry');if(!draft.partner_id){draft.partner_id=crypto.randomUUID();flow.draft('partner_entry',draft);}
+    partnerEntryStage=draft.review_ready?2:0;go('partner_entry');
+  }
+  function partnerEntryPage(){
+    frame('<section data-partner-entry></section>');
+    renderPartnerEntry({container:app.querySelector('[data-partner-entry]'),state,draft:flow.draft('partner_entry'),stage:partnerEntryStage,
+      onSave:draft=>flow.draft('partner_entry',draft),onStage:stage=>{partnerEntryStage=stage;render();},onBack:back,
+      onReview:values=>prepareFinance(values,'partner_entry')});
+  }
+  function partnerEntryReview(preview){
+    frame(partnerEntryReviewMarkup(preview),'<label class="op-agree"><input type="checkbox" data-entry-agree>أؤكد اتفاق الشركاء على المبالغ والنسب وأثر الدخول</label><button class="primary" data-entry-commit disabled>تأكيد دخول الشريك</button><button class="outline" data-entry-edit>رجوع لتعديل البيانات</button>');
+    const confirm=app.querySelector('[data-entry-commit]');app.querySelector('[data-entry-agree]').onchange=event=>confirm.disabled=!event.target.checked;
+    on('[data-entry-commit]',()=>{if(!app.querySelector('[data-entry-agree]').checked)return;run(flow.commitFinance,()=>{say('تم تسجيل دخول الشريك');reload('profits');});});
+    on('[data-entry-edit]',()=>run(async()=>{const result=await flow.cancel();return {result,fresh:await flow.load()};},({result,fresh})=>{
+      state=fresh;if(result.status!=='cancelled'){say('الطلب تأكد بالفعل؛ لم يُفتح للتعديل');return reload('profits');}
+      partnerEntryStage=2;go('partner_entry');
+    }));
   }
   const financeLabel=k=>({capital_increase:'زيادة رأس مال',partner_loan:'قرض من الشريك للمحل',profit_withdrawal:'سحب ربح معتمد',capital_return:'رد رأس مال',cash_borrowing:'مبلغ يأخذه الشريك كدين',loan_repayment:'رد قرض للشريك',debt_repayment:'تحصيل دين من الشريك',exit:'اعتماد خروج الشريك',exit_payment:'دفعة من رصيد الخروج',approve:'اعتماد حسابات الفترة',retained_terms:'تعديل حصة المحل والسقف'}[k]||'اتفاق نسب الربح');
   function prepareFinance(values,kind){run(()=>flow.command('prepare_finance',{...values,kind}),()=>{closeSheet();state=flow.snapshot();render();});}
@@ -628,13 +671,14 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme}){
         if(kind.endsWith('_debt_repayment')){v.debt_kind=kind.startsWith('cash_')?'cash':'loss';kind='debt_repayment';}prepareFinance(v,kind);}],['رجوع',closeSheet]]);
   }
   function financeReview(preview){
+    if(preview.kind==='partner_entry')return partnerEntryReview(preview);
     const plan=preview.plan||{},values=preview.values||{},kind=preview.kind,name=pid=>(state.partners||[]).find(p=>p.id===pid)?.name||(state.profit?.partners||[]).find(p=>p.id===pid)?.name||'';
     let body=`<h2>مراجعة الحسابات قبل التأكيد</h2><p class="muted small">${e(financeLabel(kind))}</p>`;
     if(kind==='retained_terms'){
       body+=`<section class="op-card"><div class="op-row"><span>نسبة حصة المحل الجديدة</span><b><bdi>${e(values.retained_rate)}%</bdi></b></div><div class="op-row"><span>السقف الجديد</span><b>${m(values.retained_cap)}</b></div></section>`;
     }
     if(kind==='approve'){body+=`<div class="op-card"><b>ملخص الفترة</b>${[['ربح العمليات غير المعتمد','gross_profit'],['المتاح للتوزيع','distribution_basis'],['تغير حصة المحل','retained_change'],['ربح محجوز يحتفظ بتخصيصه الأصلي','reserved_profit']].map(([l,k])=>`<div class="op-row"><span>${l}</span><b>${m(plan[k])}</b></div>`).join('')}</div>`
-      +(plan.partners||[]).map(p=>`<div class="op-card"><b>${e(name(p.id))}</b><div class="op-row"><span>ربح معتمد</span><b>${m(p.prior_profit)}</b></div><div class="op-row"><span>رأس المال</span><b>${m(p.capital)}</b></div><div class="op-row"><span>دين خسارة</span><b>${m(p.loss_debt)}</b></div></div>`).join('');}
+      +(plan.partners||[]).map(p=>`<div class="op-card"><b>${e(name(p.id))}</b><div class="op-row"><span>ربح معتمد</span><b>${m(p.prior_profit)}</b></div><div class="op-row"><span>رأس المال</span><b>${openingMoney(p.capital)}</b></div><div class="op-row"><span>دين خسارة</span><b>${m(p.loss_debt)}</b></div></div>`).join('');}
     else body+=`${(values.shares||[]).map(p=>`<p>${e(name(p.id))}: ${e(p.share)}%</p>`).join('')}${kind==='exit'?`<p class="op-warn">اعتماد الاستحقاق لا يسجّل دفعاً. يجب اعتماد كل العمليات أولاً وتطابق الحسابات.</p>${preview.exit_entitlement!==undefined?`<p class="op-big">استحقاق الخروج: ${m(preview.exit_entitlement)}</p>`:''}`:''}<div class="op-card">${values.amount!==undefined?`<div class="op-row"><span>المبلغ</span><b>${m(values.amount)}</b></div>`:''}${values.partner_id?`<div class="op-row"><span>الشريك</span><b>${e(name(values.partner_id))}</b></div>`:''}</div>`;
     frame(body,'<button class="primary" data-commit>تأكيد بعد المراجعة</button><button class="ghost" data-cancel>إلغاء المراجعة</button>');
     on('[data-commit]',()=>run(flow.commitFinance,()=>{say('تم تسجيل العملية مرة واحدة');reload('profits');}));
@@ -767,7 +811,7 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme}){
   function shareAgreement(exiting){
     const people=(state.profit?.partners||[]).filter(p=>p.id!==exiting);
     sheet(exiting?'نسب الباقين بعد خروج الشريك':'اتفاق نسب الربح',`<p class="muted">أدخل النسب المتفق عليها بنفسك. لا نغير رأس المال ولا أرباح العمليات السابقة.</p>${people.map(p=>field(`share-${p.id}`,p.name,'','%')).join('')}`,
-      [['مراجعة',d=>{let shares;try{shares=people.map(p=>({id:p.id,share:number(d.querySelector(`[name="share-${CSS.escape(p.id)}"]`).value,4,'101')}));if(Math.abs(sum2(shares.map(x=>x.share))-100)>0.0001)throw new Error();}
+      [['مراجعة',d=>{let shares;try{shares=people.map(p=>({id:p.id,share:number(d.querySelector(`[name="share-${CSS.escape(p.id)}"]`).value,4,'101')}));if(!setupTotalMatches(shares,'share','100'))throw new Error();}
         catch{return sheetError(d,'أكمل النسب لكل الشركاء الباقين، ومجموعها 100%');}
         const v={shares};if(exiting)v.partner_id=exiting;prepareFinance(v,exiting?'exit':'shares');}],['رجوع',closeSheet]]);
   }
@@ -886,7 +930,7 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme}){
     if(!state)return frame('<p>تعذر تحميل بيانات المحل</p>','<button class="primary" data-retry>إعادة المحاولة</button>'),on('[data-retry]',()=>reload(page));
     if(state.pending)return pending();
     if(page==='inventory')return dailyInventory();
-    ({debts,partners:()=>partners(false),capital:()=>partners(true),retained,review,sale,purchase,profits:()=>profits(null),statement:()=>profits(selectedPartner),accounts:accountsPage,history,customers:()=>debtsPage('customers'),suppliers:()=>debtsPage('suppliers'),reports:reportsPage,plans:plansPage,my_subscription:mySubscriptionPage}[page]||cashier)();
+    ({debts,partners:()=>partners(false),capital:()=>partners(true),retained,review,sale,purchase,profits:()=>profits(null),statement:()=>profits(selectedPartner),accounts:accountsPage,history,customers:()=>debtsPage('customers'),suppliers:()=>debtsPage('suppliers'),reports:reportsPage,plans:plansPage,my_subscription:mySubscriptionPage,partner_entry:partnerEntryPage}[page]||cashier)();
   }
   app.innerHTML='<section class="op-app"><p class="op-lead">جارٍ تحميل بيانات المحل…</p></section>';
   run(guardedLoad,value=>{state=value;

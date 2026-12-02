@@ -1,3 +1,4 @@
+import {entryRejectedBeforeReview} from './owner-partner-entry-errors.js';
 // New-model (accounting_version 2) server flows for the web, ported from the Android
 // OwnerPathFlow / OpeningMoneyFlow / OpeningStockFlow / OpeningProjectCreation.
 // Every financial value shown as a result comes from the server. A request identity is written to
@@ -16,7 +17,8 @@ export function number(raw,scale,cap,optional=false){
   const text=String(raw??'').trim();
   if(!text){if(optional)return '';throw new Error('VALUE_REQUIRED');}
   const value=text.replace(/[٠-٩]/g,d=>String(d.charCodeAt(0)-1632)).replace(/[۰-۹]/g,d=>String(d.charCodeAt(0)-1776)).replace('٫','.');
-  if(!new RegExp(`^[0-9]+(?:\\.[0-9]{1,${scale}})?$`).test(value))throw new Error('INVALID_NUMBER');
+  const pattern=scale===0?/^[0-9]+$/:new RegExp(`^[0-9]+(?:\\.[0-9]{1,${scale}})?$`);
+  if(!pattern.test(value))throw new Error('INVALID_NUMBER');
   const clean=value.replace(/^0+(?=\d)/,'');
   if(Number(clean)>=Number(cap))throw new Error('INVALID_NUMBER');
   return clean;
@@ -47,12 +49,20 @@ export function createOwnerPath({api,project,device,storage=window.localStorage}
     saved.receipt=receipt;delete saved.pending;
     if(receipt.action==='sale'){saved['draft:cart']={items:[]};delete saved['draft:payment'];}
     if(receipt.action==='purchase')delete saved['draft:purchase'];
+    if(receipt.kind==='partner_entry')delete saved['draft:partner_entry'];
     write(saved);
   }
   async function send(pending){
     if(!pending||typeof pending.action!=='string'||!pending.payload?.request_id)throw new Error('سجل الطلب غير مكتمل؛ تحقق منه قبل المتابعة');
     if(pending.device!==device)throw new Error('هذا الطلب بدأ من متصفح آخر');
-    const payload=structuredClone(pending.payload),result=scoped(await call(pending.action,payload),project);
+    const payload=structuredClone(pending.payload);let response;
+    try{response=await call(pending.action,payload);}catch(error){
+      if(entryRejectedBeforeReview(pending.action,payload,error)){
+        const current=read();if(current.pending?.payload?.request_id===payload.request_id&&!current.pending.preview){delete current.pending;write(current);}
+      }
+      throw error;
+    }
+    const result=scoped(response,project);
     if(result.request_id!==payload.request_id)throw new Error('تغيّرت نتيجة الطلب. أعد التحميل.');
     const saved=read();
     if(['prepare_lock','prepare_finance'].includes(pending.action)){
@@ -154,20 +164,27 @@ export function createOpeningMoney({api,project,device,storage=window.localStora
   };
 }
 
-/** Opening goods (Figma 07–10): save each product, then server review and confirm of the selected ones. */
+/** Opening goods: durable save attempts, immutable server review, explicit confirmation. */
 export function createOpeningStock({api,project,device,storage=window.localStorage}){
   const key=`opening-stock-v2:${project}`,read=()=>local(storage,key),write=v=>persist(storage,key,v);
   const call=(action,payload)=>api.rpc('sharikx2_opening_stock_v1',{p_project:project,p_device:device,p_action:action,p_payload:payload});
-  let state=null;
+  let state=null,preparing=null;
+  const ownRequest=pending=>{if(pending.device_id!==device)throw Error('هذا الطلب بدأ من جهاز آخر؛ لا نغيّره');};
   const checked=value=>{const v=scoped(value,project);if(!Array.isArray(v.products)||typeof v.opening_locked!=='boolean')throw new Error('بيانات البضاعة غير مكتملة');return v;};
   const review=(value,request)=>{const v=scoped(value,project);if(v.request_id!==request||!/^[a-f0-9]{64}$/.test(v.review_token||'')||!Array.isArray(v.lines))throw new Error('تغيّرت المراجعة. أعد المحاولة.');return v;};
   function accept(receipt){const saved=read();review(receipt,saved.pending.request_id);if(receipt.status!=='confirmed')throw new Error('التأكيد غير مكتمل');saved.receipt=receipt;delete saved.pending;write(saved);}
   const snapshot=()=>({...structuredClone(state),pending:read().pending||null,saves:read().saves||{}});
   return {
     snapshot,
+    async finishGoods(){
+      const local=read();
+      if(state?.opening_locked||local.pending||Object.keys(local.saves||{}).length||state?.goods_review_ready!==true||state.goods_review_supported!==true)throw Error('راجع وأكّد البضاعة أولًا قبل إنهاء القسم');
+      const result=checked(await call('finish_goods',{revision:state.revision,goods_review_token:state.goods_review_token}));
+      if(result.goods_reviewed!==true)throw Error('تغيّرت مراجعة البضاعة؛ أعد تحميلها');state=result;return snapshot();
+    },
     async load(){
       const pending=read().pending;
-      if(pending){const r=await call('status',{request_id:pending.request_id});
+      if(pending){ownRequest(pending);const r=await call('status',{request_id:pending.request_id});
         if(r.status==='confirmed')accept(r.receipt);
         else if(r.status==='cancelled'){const saved=read();delete saved.pending;write(saved);}
         else if(r.status==='prepared'){const saved=read();saved.pending.preview=review(r.preview,pending.request_id);write(saved);}}
@@ -178,7 +195,7 @@ export function createOpeningStock({api,project,device,storage=window.localStora
       if(state.opening_locked)throw new Error('أرقام البداية مثبتة. البضاعة السابقة تحتاج تصحيحاً.');
       if(read().pending)throw new Error('تحقق من نتيجة المراجعة السابقة أولاً');
       const saved=read();saved.saves??={};
-      const attempt=saved.saves[values.product_id]||{request_id:uuid(),revision:state.revision,values,source_token:source,counted_at:countedAt};
+      const attempt=saved.saves[values.product_id]||{request_id:uuid(),revision:state.revision,values:structuredClone(values),source_token:source,counted_at:countedAt};
       saved.saves[values.product_id]=attempt;write(saved);
       state=checked(await call('save',attempt));
       const done=read();delete done.saves[values.product_id];write(done);return snapshot();
@@ -189,26 +206,39 @@ export function createOpeningStock({api,project,device,storage=window.localStora
       if(!['confirmed','cancelled'].includes(r.status))throw new Error('نتيجة الحفظ غير مؤكدة. حاول مرة ثانية.');
       const next=read();delete next.saves[id];write(next);state=checked(await call('state',{}));return snapshot();
     },
-    async prepare(ids){
+    prepare(ids){
+      if(preparing)return preparing;
+      preparing=(async()=>{
       const saved=read();
-      if(!saved.pending){if(!ids.length)throw new Error('اختر صنفاً واحداً على الأقل');saved.pending={request_id:uuid(),revision:state.revision,product_ids:ids,device_id:device};write(saved);}
-      const pending=read().pending,request=pending.request_id;
+      if(Object.keys(saved.saves||{}).length)throw Error('تحقق من حفظ الأصناف أولًا قبل المراجعة');
+      const resuming=!!saved.pending;
+      if(!saved.pending){if(!Array.isArray(ids)||!ids.length||ids.length>1000||new Set(ids).size!==ids.length||ids.some(id=>typeof id!=='string'||!id))throw new Error('راجع من 1 إلى 1000 صنف مختلف');saved.pending={request_id:uuid(),revision:state.revision,product_ids:[...ids],device_id:device};write(saved);}
+      const pending=read().pending,request=pending.request_id;ownRequest(pending);
       const s=await call('status',{request_id:request});
       if(s.status==='confirmed'){accept(s.receipt);return {status:'confirmed'};}
+      if(s.status==='cancelled'){const next=read();delete next.pending;write(next);return {status:'review_reset'};}
+      if(resuming&&s.status==='not_found'){
+        const result=await call('cancel',{request_id:request});
+        if(result.status==='confirmed'){accept(result.receipt);return {status:'confirmed'};}
+        if(result.status!=='cancelled')throw Error('تعذر تأكيد إلغاء المراجعة السابقة');
+        const next=read();delete next.pending;write(next);return {status:'review_reset'};
+      }
       if(s.status!=='prepared'&&s.status!=='not_found')throw new Error('تم إلغاء الطلب السابق. أعد التحديد.');
       const preview=review(s.status==='prepared'?s.preview:await call('prepare',{request_id:request,revision:pending.revision,product_ids:pending.product_ids}),request);
       const next=read();next.pending.preview=preview;write(next);return preview;
+      })().finally(()=>{preparing=null;});return preparing;
     },
     async commit(token){
       const pending=read().pending;if(!pending?.preview||pending.preview.review_token!==token)throw new Error('راجع الأرقام مرة ثانية');
-      const receipt=await call('commit',{request_id:pending.request_id,review_token:token});accept(receipt);return receipt;
+      ownRequest(pending);const receipt=await call('commit',{request_id:pending.request_id,review_token:token});accept(receipt);return receipt;
     },
     async cancel(){
-      const pending=read().pending;if(!pending)return;
+      const pending=read().pending;if(!pending)return {status:'cancelled'};ownRequest(pending);
       const r=await call('cancel',{request_id:pending.request_id});
       if(r.status==='confirmed')accept(r.receipt);
       else if(r.status==='cancelled'){const saved=read();delete saved.pending;write(saved);}
       else throw new Error('نتيجة الإلغاء غير مؤكدة. تحقق مرة ثانية.');
+      return r;
     },
   };
 }
