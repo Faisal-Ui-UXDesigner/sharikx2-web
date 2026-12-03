@@ -21,6 +21,15 @@ try{for(const engine of ['edge','webkit']){
    const api={config:{url:'https://fixture.invalid'},request:async()=>[],allRows:async()=>[],supplierRefundHistory:async()=>[],supplierHistory:async()=>{if(holdHistory)await new Promise(resolve=>window.releaseHistory=resolve);if(failHistory)throw Error('تعذر تحميل سجل المورد');return structuredClone(ledger);},rpc:async(name,p)=>{
     calls.push({name,p:structuredClone(p)});if(name==='claim_sharikx2_device_control_v1')return {is_active:true};if(name==='get_sharikx2_debt_balances_v2')return balances();if(name!=='sharikx2_owner_path_v1')throw Error('Unexpected RPC');
     if(p.p_action==='state')return structuredClone(state);if(p.p_action==='status')return {status:'confirmed',receipt:structuredClone(window.receipt)};
+    if(['supplier_invoice_discount','purchase_return_online'].includes(p.p_action)){
+     const pending=JSON.parse(localStorage.getItem('owner-path-v2:'+projectId)).pending;
+     if(pending.payload.request_id!==p.p_payload.request_id)throw Error('Missing durable invoice request');
+     const values=p.p_payload.values;
+     const impact=p.p_action==='supplier_invoice_discount'?{amount:.5,remaining_due:5.2}:{return_total:10.01,debt_reduction:5.91,credit_added:4.1,remaining_due:0};
+     window.receipt={...state,...impact,status:'confirmed',action:p.p_action,request_id:p.p_payload.request_id,id:'adjustment',purchase_id:values.purchase_id};
+     if(window.loseAdjustment){window.loseAdjustment=false;throw Error('Lost reply');}
+     return structuredClone(receipt);
+    }
     if(p.p_action==='supplier_payment'){
      const pending=JSON.parse(localStorage.getItem('owner-path-v2:'+projectId)).pending;if(pending.payload.request_id!==p.p_payload.request_id)throw Error('Missing durable request');
      if(!posted){posted=true;state.revision++;state.money.accounts[0].movement_net='-0.10';state.money.accounts[1].movement_net='-0.20';ledger.payments.push({id:'new-payment',amount:.30,payment_kind:'cash',paid_at:'2026-11-06T11:00:00Z',sources:[{amount:.10,account:{name:'كاش'}},{amount:.20,account:{name:'بنك'}}]});ledger.allocation_snapshot.allocations.push({id:'new-link',payment_id:'new-payment',target_type:'purchase',purchase_id:'invoice',amount:.30,legacy:false});}
@@ -45,8 +54,41 @@ try{for(const engine of ['edge','webkit']){
   await sheet.locator('[data-sheet-action="0"]').click();await review.locator('[data-confirm-payment]').evaluate(button=>{button.click();button.click();});
   if(recovery!=='direct'){await page.locator('[data-retry]').waitFor();await page.locator(recovery==='retry'?'[data-retry]':'[data-check]').click();}
   await directory.locator('[data-owner-supplier]').waitFor();assert.match(await directory.locator('[data-owner-supplier]').innerText(),/8\.7/);const commands=await page.evaluate(()=>calls.filter(call=>call.p?.p_action==='supplier_payment'));assert.equal(commands.length,recovery==='retry'?2:1);if(recovery==='retry')assert.deepEqual(commands[0],commands[1]);assert.deepEqual(commands[0].p.p_payload.values,{supplier_id:'supplier',sources:[{account_id:'cash',amount:.1},{account_id:'bank',amount:.2}],note:'ملاحظة محفوظة'});
-  await directory.locator('[data-supplier-details]').click();await account.locator('[data-details-collect]').waitFor();assert.match(await account.locator('.supplier-account-summary').innerText(),/8\.7/);assert.match(await account.innerText(),/5\.7/);assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('owner-path-v2:'+projectId)).pending),undefined);assert.deepEqual(errors,[]);await page.close();
+  await directory.locator('[data-supplier-details]').click();await account.locator('[data-details-collect]').waitFor();assert.match(await account.locator('.supplier-account-summary').innerText(),/8\.7/);assert.match(await account.innerText(),/5\.7/);assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('owner-path-v2:'+projectId)).pending),undefined);assert.deepEqual(errors,[]);
+  if(recovery==='direct'){
+   await account.locator('[data-supplier-back]').click();
+   await page.evaluate(()=>{state.supplier_invoice_adjustments_bridge=1;window.loseAdjustment=true;});
+   await page.locator('[data-back]').click();
+   await page.locator('[data-debts=suppliers]').click();
+   await directory.locator('[data-supplier-details]').click();
+   await account.locator('[data-invoice-adjustment=supplier_invoice_discount]').click();
+   assert.equal(await account.count(),0);
+   await sheet.locator('[name=amount]').fill('0.50');
+   await sheet.locator('[name=reason]').fill('خصم خاص بالفاتورة');
+   await sheet.locator('[data-sheet-action="0"]').click();
+   assert.match(await sheet.innerText(),/5\.2/);
+   await sheet.locator('[data-sheet-action="0"]').evaluate(button=>{button.click();button.click();});
+   await page.locator('[data-check]').click();
+   await directory.locator('[data-supplier-details]').waitFor();
+   assert.equal(await page.evaluate(()=>calls.filter(call=>call.p?.p_action==='supplier_invoice_discount').length),1);
+   await page.evaluate(()=>{
+    ledger.payments=ledger.payments.filter(row=>row.id!=='discount');
+    ledger.allocation_snapshot.allocations=ledger.allocation_snapshot.allocations.filter(row=>row.payment_id!=='discount');
+    Object.assign(ledger.purchases[0].items[0],{id:'line',product_id:'product',unit_cost:10.01,product:{id:'product',project_id:projectId,name:'صنف مسجل',quantity_pieces:1}});
+   });
+   await directory.locator('[data-supplier-details]').click();
+   await account.locator('[data-invoice-adjustment=purchase_return_online]').click();
+   await sheet.locator('[data-invoice-quantity]').fill('1');
+   await sheet.locator('[data-sheet-action="0"]').click();
+   assert.match(await sheet.innerText(),/4\.1/);
+   await sheet.locator('[data-sheet-action="0"]').click();
+   await directory.locator('[data-supplier-details]').waitFor();
+   assert.deepEqual(await page.evaluate(()=>calls.find(call=>call.p?.p_action==='purchase_return_online').p.p_payload.values),
+    {purchase_id:'invoice',supplier_id:'supplier',expected_total:'10.01',expected_due:'5.91',items:[{purchase_item_id:'line',product_id:'product',quantity_pieces:'1'}]});
+   assert.deepEqual(errors,[]);
+  }
+  await page.close();
  }
- console.log(`PASS ${engine}: owner supplier paging/search/archive/credits, immutable stored invoice allocations and discount details, safe action policy/retry/late close, fresh debt and balances, exact split payment review/cancel/one confirmation, direct/retry/status recovery refreshes directory and invoice cents, RTL 320/390/1440; synthetic only`);
+ console.log(`PASS ${engine}: owner supplier paging/search/archive/credits, immutable stored invoice allocations and discount details, safe action policy/retry/late close, fresh debt and balances, exact split payment review/cancel/one confirmation, direct/retry/status recovery, targeted invoice discount and return with lost-response recovery, RTL 320/390/1440; synthetic only`);
  }finally{await browser.close();}
 }}finally{await preview.close();}

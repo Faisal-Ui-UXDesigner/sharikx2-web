@@ -1,3 +1,4 @@
+import {verifyInvoiceAdjustment,invoiceAdjustmentRejected} from './owner-invoice-adjustment.js';
 import {amendmentRejected} from './owner-amendment.js';
 import {createStockCorrection} from './stock-correction-flow.js';
 import {entryRejectedBeforeReview} from './owner-partner-entry-errors.js';
@@ -48,6 +49,7 @@ export function createOwnerPath({api,project,device,storage=window.localStorage}
   function accept(saved,request,receipt){
     scoped(receipt,project);
     if(receipt.request_id!==request||receipt.status!=='confirmed')throw new Error('نتيجة الطلب غير مؤكدة. تحقق منها قبل المتابعة.');
+    verifyInvoiceAdjustment(saved.pending,receipt);
     saved.receipt=receipt;delete saved.pending;
     if(receipt.action==='sale'){saved['draft:cart']={items:[]};delete saved['draft:payment'];}
     if(receipt.action==='purchase')delete saved['draft:purchase'];
@@ -59,7 +61,7 @@ export function createOwnerPath({api,project,device,storage=window.localStorage}
     if(pending.device!==device)throw new Error('هذا الطلب بدأ من متصفح آخر');
     const payload=structuredClone(pending.payload);let response;
     try{response=await call(pending.action,payload);}catch(error){
-      if(entryRejectedBeforeReview(pending.action,payload,error)||amendmentRejected(pending.action,error)){
+      if(entryRejectedBeforeReview(pending.action,payload,error)||amendmentRejected(pending.action,error)||invoiceAdjustmentRejected(pending.action,error)){
         const current=read();if(current.pending?.payload?.request_id===payload.request_id&&!current.pending.preview){delete current.pending;write(current);}
       }
       throw error;

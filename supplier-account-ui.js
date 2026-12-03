@@ -1,3 +1,4 @@
+import {INVOICE_DISCOUNT,INVOICE_RETURN,invoiceAdjustable} from './owner-invoice-adjustment.js';
 import {supplierHistoryView} from './supplier-history.js';
 import {supplierAccountShell,supplierAccountMarkup} from './supplier-account-page-ui.js';
 import {openSupplierInvoiceDetails} from './supplier-invoice-details-ui.js';
@@ -15,7 +16,7 @@ import {openPurchaseReturn} from './purchase-return-ui.js';
 import {mountReceiptAction} from './receipt-ui.js';
 import {openReceiptUpload,receiptUploadAction} from './receipt-upload-ui.js';
 
-export async function openSupplierAccount({api,container,projectId,person,mode,storage,mutationPolicy='legacy',isCurrent=()=>true,onSaved,onCollect}){
+export async function openSupplierAccount({api,container,projectId,person,mode,storage,mutationPolicy='legacy',isCurrent=()=>true,onSaved,onCollect,onInvoiceAdjust}){
  if(!isCurrent()||!container?.isConnected)return;
  if(!person?.id||!projectId||person.project_id!==undefined&&person.project_id!==projectId)throw new Error('بيانات المورد غير صالحة');
  if(container.querySelector('.supplier-account-page'))return;
@@ -53,7 +54,25 @@ export async function openSupplierAccount({api,container,projectId,person,mode,s
   dialog.querySelectorAll('[data-invoice-details]').forEach(button=>{button.onclick=()=>launch(()=>openSupplierInvoiceDetails({invoice:view.rows[Number(button.dataset.invoiceDetails)].invoice,container:dialog,precise:mutationPolicy==='owner-path',isCurrent:current}));});
   if(mode==='owner'&&mutationPolicy==='owner-path'){
    const host=dialog.querySelector('[data-supplier-actions]');
-   host.innerHTML='<p class="muted small">إجراءات الخصم ومرتجع الشراء واسترداد الرصيد غير متاحة لهذا المحل حاليًا.</p>';
+   if(onInvoiceAdjust&&view.identity.active){
+    view.rows.forEach((row,index)=>{
+     if(row.kind!=='purchase'||!row.invoice||!invoiceAdjustable(row.status))return;
+     const purchase=history.purchases[Number(row.key.split(':')[1])];
+     const card=dialog.querySelectorAll('[data-supplier-movement]')[index];
+     const actions=[];
+     if(row.invoice.remaining>0)actions.push([INVOICE_DISCOUNT,'خصم على هذه الفاتورة']);
+     if(row.invoice.items.length&&!row.invoice.discounts.length)actions.push([INVOICE_RETURN,'إرجاع أصناف من الفاتورة']);
+     if(row.invoice.discounts.length){
+      const note=document.createElement('p');note.className='muted small';note.textContent='الإرجاع يحتاج تسوية الخصم المرتبط بهذه الفاتورة.';card.append(note);
+     }
+     for(const [action,label] of actions){
+      const button=document.createElement('button');button.type='button';button.className='outline';button.dataset.invoiceAdjustment=action;button.textContent=label;card.append(button);
+      button.onclick=()=>{if(!busy&&current()){close();onInvoiceAdjust({history,invoice:row.invoice,purchase,projectId,supplierId:fresh.id},action);}};
+     }
+    });
+   }else{
+    host.innerHTML='<p class="muted small">خصم الفاتورة ومرتجع الشراء غير متاحين لهذا المحل حاليًا.</p>';
+   }
    if(view.identity.active&&view.identity.debt>.009){
     const collect=document.createElement('button');collect.type='button';collect.className='primary';collect.dataset.detailsCollect='';collect.textContent=onCollect?'مراجعة دفعة للمورد':'السداد غير متاح حاليًا';collect.disabled=!onCollect;host.prepend(collect);
     collect.onclick=()=>{if(current()&&!busy&&onCollect){close();onCollect(fresh);}};
@@ -91,7 +110,7 @@ export async function openSupplierAccount({api,container,projectId,person,mode,s
    }
   }
  }catch(error){
-  if(current()&&!loaded){const details=dialog.querySelector('.details');details.innerHTML='<p role="alert"></p><button type="button" data-retry-details>إعادة المحاولة</button>';details.querySelector('[role=alert]').textContent=error.message;details.querySelector('button').onclick=()=>{if(current()){close();openSupplierAccount({api,container,projectId,person:captured,mode,storage,mutationPolicy,isCurrent,onSaved,onCollect});}};}
+  if(current()&&!loaded){const details=dialog.querySelector('.details');details.innerHTML='<p role="alert"></p><button type="button" data-retry-details>إعادة المحاولة</button>';details.querySelector('[role=alert]').textContent=error.message;details.querySelector('button').onclick=()=>{if(current()){close();openSupplierAccount({api,container,projectId,person:captured,mode,storage,mutationPolicy,isCurrent,onSaved,onCollect,onInvoiceAdjust});}};}
  }
  return dialog;
 }

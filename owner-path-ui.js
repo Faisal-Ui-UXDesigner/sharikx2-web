@@ -1,3 +1,5 @@
+import {openOwnerInvoiceAdjustment} from './owner-invoice-adjustment-ui.js';
+import {INVOICE_DISCOUNT,isInvoiceAdjustment,invoiceAdjustmentMessage} from './owner-invoice-adjustment.js';
 import {openPartnerAmendment,openOwnerExpenseAmendment} from './owner-amendment-ui.js';
 import {amendmentMessage} from './owner-amendment.js';
 import {openStockMetadata,openStockCorrection,stockCorrectionReviewMarkup} from './stock-correction-ui.js';
@@ -54,7 +56,7 @@ const m=v=>v===null||v===undefined||v===''?'—':fmt(v,2);
 const e=escape;
 const STATUS={done:'مكتمل',in_progress:'قيد الاستكمال',not_started:'لم تكتبه بعد'};
 const ERRORS={FREE_PARTNER_LIMIT:'الخطة المجانية تسمح بشريكين فعالين. اشترك لإضافة شريك آخر.',INSUFFICIENT_PARTNER_CAPITAL:'رأس المال المنقول أكبر من رصيد الشريك. أعد مراجعة المبالغ.',EXPLICIT_SHARES_REQUIRED:'أدخل نسبًا صريحة لكل الشركاء ومجموعها 100%.',INVALID_CAPITAL_TRANSFER:'راجع مبالغ رأس المال المنقولة من الشركاء.',REVISION_CHANGED:'تغيّرت بيانات المحل. أعد تحميلها وراجع المبالغ والنسب.',DEVICE_STILL_ACTIVE:'الجهاز القديم ظهر خلال آخر 24 ساعة. اطلب نقل التحكم ووافق عليه منه.',OWNER_REQUIRED:'هذا الحساب ليس مالك المحل.',STALE_REVISION:'تغيّرت بيانات المحل. أعد التحميل وراجع.',INSUFFICIENT_STOCK:'الكمية أكثر من المتاح.',FREE_PLAN_LIMIT:'وصلت حد الخطة المجانية.'};
-const friendly=error=>{const amendment=amendmentMessage(error);if(amendment)return amendment;const raw=String(error?.message||error||'');for(const [code,text] of Object.entries(ERRORS))if(raw.includes(code))return text;
+const friendly=error=>{const amendment=invoiceAdjustmentMessage(error)||amendmentMessage(error);if(amendment)return amendment;const raw=String(error?.message||error||'');for(const [code,text] of Object.entries(ERRORS))if(raw.includes(code))return text;
   if(/[؀-ۿ]/.test(raw))return raw;return 'تعذر إكمال الطلب. تحقق من الاتصال وحاول مرة ثانية.';};
 const dec=v=>{const n=Number(v);return Number.isFinite(n)?n:0;};
 const sum2=values=>decimalSum(values.map(dec));
@@ -195,8 +197,8 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme}){
     if(p.preview&&p.action==='prepare_finance')return financeReview(p.preview);
     frame('<p class="op-lead">تحقق من نتيجة الطلب السابق قبل إرسال طلب جديد. بياناتك المحفوظة باقية.</p>',
       '<button class="primary" data-check>تحقق الآن</button><button class="outline" data-retry>إعادة إرسال الطلب نفسه</button><button class="ghost" data-cancel>إلغاء الطلب غير المؤكد</button>');
-    on('[data-check]',()=>run(flow.status,result=>{if(result?.status==='confirmed'&&p.action==='supplier_payment')return openDebts('suppliers');reload(result?.status==='confirmed'&&p.action==='purchase'?'sale':page);}));
-    on('[data-retry]',()=>run(flow.retry,result=>{if(result?.action==='sale')doneSale(result,p.payload?.values);else if(result?.action==='supplier_payment')openDebts('suppliers');else reload(result?.action==='purchase'?'sale':page);}));
+    on('[data-check]',()=>run(flow.status,result=>{if(result?.status==='confirmed'&&(p.action==='supplier_payment'||isInvoiceAdjustment(p.action)))return openDebts('suppliers');reload(result?.status==='confirmed'&&p.action==='purchase'?'sale':page);}));
+    on('[data-retry]',()=>run(flow.retry,result=>{if(result?.action==='sale')doneSale(result,p.payload?.values);else if(result?.action==='supplier_payment'||isInvoiceAdjustment(result?.action))openDebts('suppliers');else reload(result?.action==='purchase'?'sale':page);}));
     on('[data-cancel]',()=>run(async()=>{await flow.cancel();return flow.load();},value=>{state=value;render();}));
   }
 
@@ -762,6 +764,18 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme}){
         operating('expense','expense_bridge',{category,description,account_id:d.querySelector('[name=account]').value,amount},()=>reload('cashier'));}],['رجوع',closeSheet]]);
     d.querySelectorAll('[data-type]').forEach(b=>b.onclick=()=>{d.querySelectorAll('[data-type]').forEach(x=>x.classList.toggle('on',x===b));});
   }
+  function adjustSupplierInvoice(context,action){
+    if(busy||state.pending||page!=='suppliers')return;
+    if(action===INVOICE_DISCOUNT&&!state.opening_locked)return showError('ثبّت أرقام البداية قبل تسجيل خصم الفاتورة.');
+    try{
+      openOwnerInvoiceAdjustment({context,action,sheet,error:sheetError,onSubmit:values=>run(async()=>{
+        if(navigator.onLine===false)throw Error('اتصل بالإنترنت لتأكيد تعديل الفاتورة.');
+        const fresh=await flow.load();
+        if(Number(fresh.supplier_invoice_adjustments_bridge)!==1)throw Error('تعديل الفاتورة يحتاج تحديث الخادم.');
+        return flow.command(action,values);
+      },()=>{closeSheet();say(action===INVOICE_DISCOUNT?'تم تسجيل خصم الفاتورة':'تم تسجيل المرتجع');openDebts('suppliers');})});
+    }catch(error){showError(friendly(error));}
+  }
   function openDebts(kind){
     if(busy)return;
     page=kind;debtData=null;debtsPage(kind);
@@ -788,7 +802,7 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme}){
     }
     if(kind==='suppliers'){
       frame('<section class="owner-suppliers" data-owner-suppliers></section>','<button class="outline" data-new>+ إضافة مورد</button>');
-      renderOwnerSuppliers({container:app.querySelector('[data-owner-suppliers]'),api,projectId:project.id,snapshot:debtData,view:supplierView,isCurrent:()=>alive()&&page==='suppliers'&&!busy,onPay:Number(state.supplier_payment_bridge)===1?paySupplier:undefined});
+      renderOwnerSuppliers({container:app.querySelector('[data-owner-suppliers]'),api,projectId:project.id,snapshot:debtData,view:supplierView,isCurrent:()=>alive()&&page==='suppliers'&&!busy,onPay:Number(state.supplier_payment_bridge)===1?paySupplier:undefined,onInvoiceAdjust:Number(state.supplier_invoice_adjustments_bridge)===1?adjustSupplierInvoice:undefined});
       on('[data-new]',()=>newContact('supplier',()=>openDebts('suppliers')));return;
     }
     frame(`<div class="op-two"><button type="button" class="outline" data-customer-tab="active">ديون عالقة</button><button type="button" class="outline" data-customer-tab="archive">أرشيف السداد</button></div><div class="op-search debt-search">${icon('search')}<input type="search" data-customer-search aria-label="بحث بالاسم أو رقم الجوال" placeholder="بحث بالاسم أو رقم الجوال"></div><div data-customer-rows aria-live="polite"></div><button type="button" class="outline" data-customer-more>تحميل المزيد</button>`,
