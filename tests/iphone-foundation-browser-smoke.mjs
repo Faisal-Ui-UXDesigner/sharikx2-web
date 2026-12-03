@@ -90,7 +90,11 @@ try{
      await entry.evaluate(async theme=>{
       const {themeController}=await import('/theme-bootstrap.js');themeController.set(theme);await document.fonts.ready;
      },theme);
-     assert.equal(await entry.evaluate(()=>getComputedStyle(document.body).backgroundColor),theme==='dark'?'rgb(8, 11, 23)':'rgb(239, 242, 246)');
+     const expected=theme==='dark'?['rgb(15, 15, 17)','#0F0F11']:['rgb(248, 248, 249)','#F8F8F9'];
+     assert.deepEqual(await entry.evaluate(()=>[
+      getComputedStyle(document.body).backgroundColor,
+      document.querySelector('meta[name="theme-color"]').content
+     ]),expected);
      assert.equal(await entry.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
      if(viewport.width===390)await entry.screenshot({path:fileURLToPath(new URL(`screenshots/iphone-foundation-${engine}-${theme}.png`,import.meta.url)),fullPage:true});
     }
@@ -113,7 +117,7 @@ try{
    if(engine==='edge'){
     await offlineContext.route('**/config.js',route=>route.abort());await offlineContext.setOffline(true);
     await offlinePage.reload();await offlinePage.locator('#app button').first().waitFor();
-    assert.match(await offlinePage.locator('#notice').innerText(),/إعدادات الاتصال/);
+    await offlinePage.locator('[data-app-toast]').filter({hasText:'إعدادات الاتصال'}).waitFor();
     assert.equal(await offlinePage.evaluate(()=>window.SHARIKX2_CONFIG),undefined);
    }else{
     const missing=await browser.newContext({serviceWorkers:'block'}),page=await missing.newPage();
