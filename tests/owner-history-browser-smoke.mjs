@@ -14,7 +14,7 @@ try{for(const engine of ['edge','webkit']){
   page.on('pageerror',error=>errors.push(error.message));
   await page.route('**/*',route=>new URL(route.request().url()).origin===preview.origin?route.continue():route.abort());
   await page.clock.setFixedTime(new Date('2026-11-06T12:00:00Z'));
-  await page.goto(preview.origin+'/styles.css');await page.setContent('<html dir="rtl" lang="ar"><head><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/owner-path.css"></head><body><main id="app"></main></body></html>');
+  await page.goto(preview.origin+'/styles.css');await page.setContent('<html dir="rtl" lang="ar"><head><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/native-layout.css"><link rel="stylesheet" href="/owner-path.css"><link rel="stylesheet" href="/shared-chrome.css"></head><body><main id="app"></main></body></html>');
   await page.evaluate(async({source,state})=>{
    const {mountOwnerPath}=await import('/owner-path-ui.js'),{createThemeController}=await import('/theme.js');window.theme=createThemeController({document});
    window.source=source;window.state={...state,return_bridge:1};window.beforeSource=JSON.stringify(source);window.calls=[];window.failPurchase=false;window.holdPurchase=false;

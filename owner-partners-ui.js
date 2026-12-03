@@ -16,8 +16,9 @@ const filterOf=kind=>({partner_entry:'entries',shares:'shares',retained_terms:'r
 export function ownerPartnersMarkup(state,partnerId=null,expanded=false){
  const people=state.profit?.partners||[];
  const bridge=state.finance_bridge===1&&state.opening_locked;
- let body=partnerId?'':'<p class="op-warn small">ربح الفترة تقديري حتى الاعتماد. سحب الربح يكون من الرصيد المعتمد فقط.</p>';
+ let body=partnerId?'':'<p class="op-warn small owner-partner-note">ربح الفترة تقديري حتى الاعتماد. سحب الربح يكون من الرصيد المعتمد فقط.</p>';
  if(state.profit?.allocation_complete!==true)body+='<p class="op-warn small">توجد عمليات قبل تحديد نسب الشركاء أو تحتاج توزيعاً. لا نوزّعها بالنسب الحالية تلقائياً.</p>';
+ if(!partnerId&&people.length)body+='<section class="owner-partner-cards" aria-label="حسابات الشركاء">';
  for(const partner of people){
   if(partnerId&&partner.id!==partnerId)continue;
   if(partnerId)body+=`<h2>حساب ${escape(partner.name)}</h2><small class="muted">ربح <bdi>${escape(partner.share)}%</bdi></small>`;
@@ -38,13 +39,14 @@ export function ownerPartnersMarkup(state,partnerId=null,expanded=false){
   body+='</article>';
  }
  if(partnerId)return body+(bridge?button('مراجعة خروج الشريك',`data-exit="${escape(partnerId)}"`):'')+'<section data-partner-history></section><button class="primary" data-backp>الرجوع للشركاء</button>';
+ if(people.length)body+='</section>';
  if(people.length&&people.every(person=>person.total!=null)){
   const total=decimalSum(people.map(person=>person.total));
   const equal=state.profit?.summary?.net_project_value!=null&&decimalSum([total,-Number(state.profit.summary.net_project_value)])===0;
   body+=`<article class="partner-accounts-sum ${equal?'balanced':''}"><span><b>مجموع حسابات الشركاء</b>${equal?'<small>يساوي قيمة محلك اليوم ✓</small>':''}</span><strong>${amount(total)}</strong></article>`;
  }
- body+=`<section class="op-card"><h2>حصة المحل من الأرباح</h2>${row('النسبة',`<bdi>${escape(state.retained_rate??'0')}%</bdi>`)}${row('السقف',amount(state.retained_cap??'0'),'','عندما يصل المتجمّع إلى السقف يتوقف الاقتطاع')}${bridge?button('تعديل حصة المحل والسقف','data-retained-terms'):''}</section>
- <section class="op-card"><h2>نسب الربح</h2>${people.map(person=>row(escape(person.name),`<span class="partner-share"><bdi>${escape(person.share)}%</bdi></span>`)).join('')}${bridge?button('تغيير نسب الربح باتفاق جديد','data-shares'):''}</section>`;
+ body+=`<div class="owner-partner-terms"><section class="op-card"><h2>حصة المحل من الأرباح</h2>${row('النسبة',`<bdi>${escape(state.retained_rate??'0')}%</bdi>`)}${row('السقف',amount(state.retained_cap??'0'),'','عندما يصل المتجمّع إلى السقف يتوقف الاقتطاع')}${bridge?button('تعديل حصة المحل والسقف','data-retained-terms'):''}</section>
+ <section class="op-card"><h2>نسب الربح</h2>${people.map(person=>row(escape(person.name),`<span class="partner-share"><bdi>${escape(person.share)}%</bdi></span>`)).join('')}${bridge?button('تغيير نسب الربح باتفاق جديد','data-shares'):''}</section></div>`;
  if(!people.length)body+='<p class="muted">أكمل الشركاء من قائمة تجهيز محلك.</p>';
  if(bridge){
   const approval=ownerApprovalAvailability(state);

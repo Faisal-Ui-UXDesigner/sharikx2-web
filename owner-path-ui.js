@@ -48,7 +48,7 @@ import {renderOwnerSuppliers} from './owner-suppliers-ui.js';
 import {openOwnerSupplierPayment} from './owner-supplier-payment-ui.js';
 import {normalizeDebtSnapshot} from './debt-model.js';
 import {debtDirectory} from './debt-directory.js';
-import {cashierActions,listSkeleton,pageTitle,subscribeLabel} from './primary-page-ui.js';
+import {cashierActions,cashierHeading,cashierPlan,listSkeleton,primaryHeading,primaryNavigation} from './primary-page-ui.js';
 import {renderInventory} from './inventory-ui.js';
 import {createInventoryViewStore} from './inventory-view-state.js';
 
@@ -113,20 +113,16 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme}){
   const primaryPage=()=>['inventory','profits','accounts','reports'].includes(page);
   const home=()=>page==='cashier'||primaryPage();
   function header(){
-    if(page==='cashier')return `<header class="op-head cashier-heading"><div class="op-id"><h1>${e(project.name||'محلي')}</h1>${project.owner_phone?`<small dir="ltr">${e(project.owner_phone)}</small>`:''}</div><button class="op-icon" data-bell aria-label="الإشعارات">${icon('bell')}<i class="op-dot"></i></button><button class="op-icon" data-menu aria-label="الإعدادات">${icon('menu')}</button></header>`;
-    if(primaryPage())return `<header class="op-head primary-heading">${pageTitle(page==='inventory'?'البضاعة الحالية':title())}<div class="primary-heading-actions" data-heading-actions></div></header>`;
+    if(page==='cashier')return cashierHeading({project,owner:true});
+    if(primaryPage())return primaryHeading(page==='inventory'?'البضاعة الحالية':title(),'op-head');
     return `<header class="op-head"><button class="op-icon" data-back aria-label="رجوع">${icon('back')}</button><b class="op-title">${e(title())}</b>${page==='sale'?`<button class="op-icon" data-new-sale aria-label="مبيعة جديدة وتعليق الحالية">${icon('plus')}</button><button class="op-icon" data-held aria-label="المبيعات المعلقة">${icon('pending')}</button>`:''}</header>`;
-  }
-  function nav(){
-    const items=[['accounts','الحسابات','accounts'],['goods','البضاعة','inventory'],['cashier','الكاشير','cashier'],['profits','الشركاء','partners'],['reports','التقارير','reports']];
-    return `<nav class="op-nav" aria-label="التنقل الرئيسي">${items.map(([id,label,name])=>{const active=page===id||id==='goods'&&page==='inventory';return `<button data-nav="${id}" class="${active?'on':''}" aria-label="${label}" aria-current="${active?'page':'false'}">${icon(name)}<span>${label}</span></button>`;}).join('')}</nav>`;
   }
   const choice=(id,titleText,helper,on)=>`<button class="op-choice ${on?'on':''}" data-choice="${id}"><span class="op-radio" aria-hidden="true"></span><span><b>${e(titleText)}</b><small>${e(helper)}</small></span></button>`;
   const pill=(text,tone='')=>`<span class="op-pill ${tone}">${e(text)}</span>`;
   const field=(name,label,value='',unit='',attrs='')=>`<label class="op-field">${e(label)}<span class="op-input">${unit?`<i>${e(unit)}</i>`:''}<input name="${name}" value="${e(value??'')}" ${unit?'inputmode="decimal" dir="ltr"':''} ${attrs}></span></label>`;
   const steps=()=>`<p class="muted small">الخطوة 3 من 3: الشركاء والمراجعة</p><div class="op-steps"><i></i><i></i><i></i></div>`;
   function frame(body,footer=''){
-    app.innerHTML=`<section class="op-app" data-screen="${e(page)}">${header()}${page==='cashier'?planRow():''}<main class="op-body"><p class="op-error" data-error hidden></p>${state?.local_only?'<p class="op-warn">آخر بيانات محفوظة على هذا المتصفح. تحتاج اتصالاً للحفظ.</p>':''}${body}</main>${footer?`<footer class="op-foot">${footer}</footer>`:''}${home()?nav():''}</section>`;
+    app.innerHTML=`<section class="op-app${home()?' primary-workspace':''}" data-screen="${e(page)}">${header()}<main class="op-body">${page==='cashier'?planRow():''}<p class="op-error" data-error hidden></p>${state?.local_only?'<p class="op-warn">آخر بيانات محفوظة على هذا المتصفح. تحتاج اتصالاً للحفظ.</p>':''}${body}</main>${footer?`<footer class="op-foot">${footer}</footer>`:''}${home()?primaryNavigation({screen:page,owner:true}):''}</section>`;
     app.querySelector('[data-back]')?.addEventListener('click',back);
     app.querySelector('[data-menu]')?.addEventListener('click',openSettings);
     const bell=app.querySelector('[data-bell]');
@@ -135,9 +131,16 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme}){
         loadNotices:async()=>{if(!busy){try{state=await flow.load();}catch{}}return notices();},
         onSeen:sig=>{try{localStorage.setItem(seenKey(),sig);}catch{}bell.classList.remove('has-unread-notices');}});}
     app.querySelector('[data-plans]')?.addEventListener('click',plans);
+    app.querySelector('[data-owner-subscribe]')?.addEventListener('click',()=>go('plans'));
     app.querySelector('[data-new-sale]')?.addEventListener('click',anotherSale);
     app.querySelector('[data-held]')?.addEventListener('click',heldSales);
-    app.querySelectorAll('[data-nav]').forEach(b=>b.onclick=()=>{if(busy)return;const t=b.dataset.nav;if(t==='goods')go('inventory');else if(t==='reports')go('reports');else reload(t);});
+    app.querySelectorAll('[data-nav]').forEach(button=>button.onclick=()=>{
+      if(busy)return;
+      const target=button.dataset.nav;
+      if(target==='goods')go('inventory');
+      else if(target==='reports')go('reports');
+      else{window.scrollTo(0,0);reload(target);}
+    });
   }
   // In-app notices from this shop's server state (new model), same dialog as the app's bell.
   const seenKey=()=>`sharikx2-v2-notices-seen:${project.id}`;
@@ -158,7 +161,7 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme}){
     return Object.freeze(rows);
   }
   const planLabel=()=>hasActiveSubscription(project)?'اشتراك فعّال':'الخطة المجانية';
-  const planRow=()=>`<div class="op-plan"><b class="${hasActiveSubscription(project)?'ok':''}">${planLabel()}</b><button class="subscription-cta" data-plans>${subscribeLabel(hasActiveSubscription(project)?'تفاصيل الاشتراك':'اشترك الآن')}</button></div>`;
+  const planRow=()=>{const active=hasActiveSubscription(project);return cashierPlan({label:planLabel(),active,owner:true,canSubscribe:!active});};
   const on=(selector,handler)=>app.querySelectorAll(selector).forEach(node=>node.addEventListener('click',event=>{if(!busy)handler(node,event);}));
   function back(){if(busy)return say('انتظر حتى ينتهي الطلب الحالي');
     if(page==='partner_entry'){if(partnerEntryStage>0){partnerEntryStage--;return render();}return go('profits');}
@@ -218,8 +221,9 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme}){
         <button class="op-check ${s.lock_ready?'':'off'}" data-open="${s.lock_ready?'review':''}"><span class="op-lock" aria-hidden="true">${icon('lock')}</span><span><b>تثبيت أرقام البداية</b><small>${s.lock_ready?'جاهز للمراجعة والتثبيت':'يتاح بعد اكتمال الأقسام'}</small></span></button></div>`;
     }
     const held=flow.heldSales().length;
+    const hasPurchaseDraft=draft=>!!(draft.items?.length||draft.entry?.product_id||draft.product_id||draft.supplier_id||draft.payments?.length||draft.paid);
     frame(`${approvalBanner()}${checklist}
-      ${cashierActions({sale:'data-go="sale"',customers:'data-debts="customers"',suppliers:'data-debts="suppliers"',purchase:'data-go="purchase"'})}
+      ${cashierActions({sale:'data-go="sale"',customers:'data-debts="customers"',suppliers:'data-debts="suppliers"',purchase:'data-go="purchase"',saleDraft:cart().length>0,purchaseDraft:hasPurchaseDraft(flow.draft('purchase'))})}
       ${s.opening_locked?'<button type="button" class="ghost" data-go="review">مراجعة أرقام البداية</button>':''}
       ${s.opening_locked?'':ui.checklist_hidden?'<button class="ghost" data-show>إظهار قائمة تجهيز محلك</button>':''}
       ${held?`<button class="ghost" data-held-list>المبيعات المعلقة (${held})</button>`:''}<h2>سجل العمليات</h2><section data-owner-inline-history></section><button type="button" class="ghost" data-go="history">عرض سجل العمليات الكامل</button>`);

@@ -43,6 +43,12 @@ try{for(const engine of ['edge','webkit']){
   await report.locator('[data-report-filter]').click();await report.locator('[data-filter="صافي الربح"]').click();
   await page.waitForFunction(()=>document.querySelector('#fixture [data-summary]').textContent.includes('تكلفة البضاعة'));
   assert.match(await report.locator('[data-report-operation]').first().innerText(),/الأثر في صافي الربح/);
+  await report.locator('[data-report-operation]').first().press('Enter');
+  const movement=report.locator('.native-report-movement-dialog');
+  assert.match(await movement.innerText(),/التاريخ والوقت/);
+  assert.match(await movement.innerText(),/الأثر في صافي الربح/);
+  await movement.locator('[data-close-movement]').click();
+  assert.equal(await movement.count(),0);
   for(const width of [320,390,1440]){await page.setViewportSize({width,height:844});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);}
   await page.evaluate(()=>{fail=true;return showReport();});assert.match(await report.locator('[role=alert]').innerText(),/قراءة مرفوضة/);assert.equal(await report.locator('[data-report-operation]').count(),0);
   await page.evaluate(()=>fail=false);await report.locator('[data-retry-report]').click();await report.locator('.report-net').waitFor();

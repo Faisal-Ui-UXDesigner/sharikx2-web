@@ -23,7 +23,7 @@ const activeRenders=new WeakMap();
 const formatQuantity=new Intl.NumberFormat('ar-u-nu-latn',{maximumFractionDigits:3});
 function inventoryTableMarkup(rows,aliases,owner){
  const label=row=>aliases[row.category]||row.category||'بدون تصنيف';
- return `<table class="inventory-product-table"><thead><tr><th scope="col">الاسم</th><th scope="col">التصنيف</th><th scope="col">الكمية</th><th scope="col">سعر البيع</th>${owner?'<th scope="col" aria-label="تعديل"></th>':''}</tr></thead>
+ return `<table class="inventory-product-table"><colgroup><col class="inventory-name"><col class="inventory-category"><col class="inventory-quantity"><col class="inventory-price">${owner?'<col class="inventory-edit">':''}</colgroup><thead><tr><th scope="col">الاسم</th><th scope="col">التصنيف</th><th scope="col">الكمية</th><th scope="col">سعر البيع</th>${owner?'<th scope="col" aria-label="تعديل"></th>':''}</tr></thead>
  <tbody>${rows.map(row=>`<tr><th scope="row"><button type="button" data-product-id="${escape(row.id)}" title="${escape(row.name)}">${escape(row.name)}</button></th><td title="${escape(label(row))}">${escape(label(row))}</td><td><bdi>${escape(formatQuantity.format(row.quantity))} ${escape(row.displayUnit)}</bdi></td><td><bdi>${escape(money(row.saleUnitPrice,4))}</bdi></td>${owner?`<td><button type="button" data-edit-product="${escape(row.id)}" aria-label="تعديل ${escape(row.name)}">${icon('edit',18)}</button></td>`:''}</tr>`).join('')}</tbody></table>`;
 }
 

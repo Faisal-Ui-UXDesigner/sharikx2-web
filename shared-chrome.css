@@ -63,3 +63,107 @@
 .entry-pin-field:has(input:user-invalid) .entry-pin-cells i,.entry-pin-field.invalid .entry-pin-cells i{border:2px solid var(--red)}
 
 .native-loading.is-paused .native-loading-box,.native-loading.is-paused .native-loading-shine,.native-loading.is-paused .native-loading-bars i{animation-play-state:paused}
+
+/* The main screens share Android's 16dp content inset and 70dp navigation. */
+.primary-workspace{max-width:560px}
+.primary-workspace>.op-body{padding:12px 16px calc(108px + env(safe-area-inset-bottom))}
+.primary-workspace>.op-head{min-height:calc(60px + env(safe-area-inset-top));padding-inline:16px}
+.primary-workspace>.cashier-heading{margin-block-end:0}
+.primary-workspace .primary-heading-actions .op-icon,.primary-heading-actions button{width:42px;min-width:42px;min-height:42px;height:42px;border-radius:12px}
+.cashier-heading .header-tools{display:flex;gap:8px;padding:0}
+.cashier-heading .header-tools .op-icon{position:relative;display:grid;place-items:center;width:44px;height:44px;min-width:44px;min-height:44px;padding:9px;border-radius:14px;border:1px solid var(--border);background:var(--panel)}
+.cashier-heading .header-tools svg{width:24px;height:24px}
+.cashier-heading :is(.op-id,.project-heading){min-width:0;flex:1}
+.cashier-heading :is(.op-id,.project-heading) h1{margin:0;font-size:23px;font-weight:700;line-height:1.4;overflow-wrap:anywhere}
+.cashier-heading :is(.op-id,.project-heading) small{display:block;margin-top:3px;font-size:12px;color:var(--muted)}
+.cashier-plan{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;margin:0}
+.cashier-plan-details{min-width:0;min-height:48px;display:flex;align-items:center;gap:8px;padding:8px 12px;border-radius:14px;text-align:start;font-size:12px;font-weight:700}
+.cashier-plan-details span{flex:1;min-width:0}
+.cashier-plan-details svg{width:18px;height:18px;flex:none}
+.cashier-plan-details svg:last-child{width:16px;height:16px;transform:rotate(180deg);color:var(--muted)}
+.cashier-plan .subscription-cta{min-height:48px;padding-inline:12px}
+.cashier-actions{gap:10px}
+.cashier-actions .op-hero{min-height:74px;padding:14px 18px}
+.cashier-actions .op-hero small{font-size:12px;line-height:1.6}
+.cashier-actions .op-tiles button{min-height:62px;border-radius:18px;padding:10px 12px;gap:8px}
+.cashier-actions .op-tiles i{flex:none;width:34px;height:34px;display:grid;place-items:center;border-radius:10px;background:var(--field)}
+.cashier-actions .op-tiles svg{width:23px;height:23px}
+.primary-workspace [data-go=review].ghost{text-decoration:none}
+.primary-navigation>button .nav-icon{display:grid;place-items:center;flex-shrink:0;width:22px;height:22px}
+.primary-navigation>button .nav-icon svg{width:22px;height:22px}
+.primary-navigation.op-nav>button[data-nav=cashier] .nav-icon{position:static;width:24px;height:24px;overflow:visible;clip-path:none}
+.primary-navigation.op-nav>button[data-nav=cashier] .nav-icon svg{width:24px;height:24px}
+.primary-navigation.op-nav{border-radius:26px;box-shadow:none;gap:0;padding:6px 8px}
+.primary-navigation.op-nav>button{justify-content:center}
+.primary-navigation.op-nav>button:not(.cashier-nav){border-radius:18px}
+.primary-navigation.op-nav>button:not(.cashier-nav).on{background:var(--field)}
+.owner-history-search{margin-block:0 10px}
+.owner-history-search input{min-height:54px;margin:0;padding-inline:46px 12px}
+.owner-operation-card{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:8px 12px}
+.owner-operation-info,.owner-operation-amount{display:grid;gap:2px}
+.owner-operation-info{min-width:0}
+.owner-operation-amount{justify-items:end}
+.owner-operation-amount .positive{color:var(--green)}
+
+.owner-account-section,.owner-partner-cards,.owner-partner-terms{display:grid;gap:10px;min-width:0}
+.owner-account-section [tabindex],.owner-accounts [data-account-section]{scroll-margin-block:86px}
+.owner-value .account-formula{display:flex;align-items:center;gap:8px;overflow:auto;padding:5px 2px;scrollbar-width:thin}
+.owner-value .account-formula button{width:auto;min-height:44px;white-space:nowrap;padding:6px 12px;border-radius:12px;background:var(--field);font-size:12px}
+.account-formula>span{color:var(--muted)}
+.owner-accounts .owner-account-section h2{margin:0}
+.owner-accounts [data-owner-manage-accounts]{display:grid;place-items:center;width:44px;min-height:44px;padding:0;border-radius:12px}
+.owner-partner-note{padding:12px;border-radius:14px;background:var(--panel);border:1px solid var(--border)}
+.owner-partner-cards .owner-partner-card,.owner-partner-terms>.op-card{margin:0}
+.owner-partner-card .partner-card-actions button{width:100%;margin-block-start:8px}
+
+.inventory-product-table .inventory-category{width:21%}
+.inventory-product-table .inventory-quantity,.inventory-product-table .inventory-price{width:21%}
+.inventory-product-table .inventory-edit{width:44px}
+.inventory-product-table :is(th,td){padding-inline:8px}
+.inventory-product-table tbody td{height:50px}
+.inventory-product-table tbody th button{min-height:48px}
+.inventory-product-table tbody td bdi{font-variant-numeric:tabular-nums}
+.inventory-product-table tbody tr:focus-within{background:var(--field)}
+
+.native-report-page{display:grid;gap:12px;min-width:0}
+.native-report-page .report-tabs{margin:0}
+.native-report-page .report-tabs button{display:flex;align-items:center;justify-content:center;gap:8px;min-height:46px;border-radius:12px}
+.native-report-page .report-date-panel{margin:0;padding:16px}
+.native-report-page .report-date-panel h3{margin:0 0 10px}
+.native-report-page .report-presets{display:flex;gap:8px;overflow:auto;padding:2px;margin:0 0 12px}
+.native-report-page .report-presets button{flex:none}
+.native-report-page .native-report-dates.is-range{grid-template-columns:1fr 1fr}
+.native-report-page .native-report-date{position:relative;display:flex;align-items:center;gap:6px;min-height:52px;min-width:0;cursor:pointer;margin:0;padding:8px 10px;border:1px solid var(--border);border-radius:12px;background:var(--field);font-size:13px}
+.native-report-date>bdi{flex:1;white-space:nowrap;font-variant-numeric:tabular-nums}
+.native-report-date>svg{flex:none}
+.native-report-page .native-report-date>input{position:absolute;inset:0;margin:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.native-report-date:focus-within{outline:2px solid var(--primary);outline-offset:2px}
+.native-report-page .report-filter{display:grid;gap:5px;margin-top:14px}
+.native-report-page .report-filter>span{font-size:13px;color:var(--muted)}
+.native-report-page .native-report-filter{justify-content:flex-start;border-radius:12px;min-height:52px;background:var(--field)}
+.native-report-page .report-summary .report-metric{padding:11px 14px;border-radius:14px;gap:12px}
+.native-report-page .report-metric strong{white-space:nowrap;font-variant-numeric:tabular-nums}
+.native-report-page [data-report-rows]{display:grid;gap:8px}
+.native-report-page button.report-operation{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px 16px;width:100%;margin:0;text-align:start}
+.report-operation-name{display:grid;min-width:0;gap:2px;overflow-wrap:anywhere}
+.report-operation-impact{grid-column:1/-1;padding-top:8px;border-top:1px solid var(--border)}
+.native-report-movement-dialog{width:min(calc(100% - 24px),460px)}
+.native-report-movement-dialog button{width:100%;margin-top:12px}
+
+@media(max-width:359px){
+ .cashier-actions .op-tiles button{padding-inline:8px;font-size:13px}
+ .native-report-page .native-report-dates.is-range{grid-template-columns:1fr}
+ .inventory-product-table :is(th,td){padding-inline:5px}
+}
+@media(min-width:900px){
+ .primary-workspace,.native-app{width:min(100%,880px);max-width:880px}
+ .primary-workspace>.op-head,.primary-workspace>.op-body{padding-inline:24px}
+ .primary-workspace>.primary-navigation.op-nav{width:min(calc(100% - 32px),540px)}
+ .native-app>.primary-navigation{max-width:540px}
+ .cashier-actions .op-tiles{grid-template-columns:repeat(4,minmax(0,1fr))}
+ .cashier-plan-details{max-width:440px}
+ .cashier-plan{justify-content:space-between;grid-template-columns:minmax(0,440px) auto}
+ .owner-partner-cards,.owner-partner-terms{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .owner-partner-cards .owner-partner-card:last-child:nth-child(odd){grid-column:1/-1}
+ .owner-accounts [data-owner-daily] .owner-account-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+}

@@ -27,7 +27,7 @@ test('native active-without-expiry retains its original zero-day renewal present
 test('invalid time data cannot appear as an active header or grant an entitlement',()=>{
  assert.throws(()=>subscriptionStatus({},NaN));assert.throws(()=>subscriptionStatus({subscription_expires_at:'bad'},now));
  const bad=appShellMarkup({project:{name:'name',subscription_status:'active',subscription_expires_at:'bad'},mode:'owner',screen:'cashier'});assert.match(bad,/تعذر التحقق من الخطة/);assert.ok(!bad.includes('data-subscribe'));
- const expired=appShellMarkup({project:{name:'name',subscription_status:'active',subscription_expires_at:'2000-01-01T00:00:00Z'},mode:'owner',screen:'cashier'});assert.match(expired,/خطة مجانية/);assert.match(expired,/data-subscribe/);
+ const expired=appShellMarkup({project:{name:'name',subscription_status:'active',subscription_expires_at:'2000-01-01T00:00:00Z'},mode:'owner',screen:'cashier'});assert.match(expired,/الخطة المجانية/);assert.match(expired,/data-subscribe/);
  const viewer=appShellMarkup({project:{name:'name'},mode:'viewer',screen:'cashier'});assert.match(viewer,/مشاهدة فقط/);assert.ok(!viewer.includes('data-subscribe'));
 });
 test('settings API uses only the same new-table GET as Android with generation protection',async()=>{

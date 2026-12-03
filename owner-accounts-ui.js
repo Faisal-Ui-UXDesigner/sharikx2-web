@@ -5,6 +5,8 @@ import {REPORT_SOURCE,sharedReport} from './shared-report.js';
 import {decimalProduct,decimalSum} from './decimal-sum.js';
 import {ownerApprovalAvailability} from './owner-approval-availability.js';
 import {palestineDate} from './financial.js';
+import {icon} from './icons.js';
+import {listSkeleton} from './primary-page-ui.js';
 
 const versions=new WeakMap();
 const amount=value=>{if(!['string','number'].includes(typeof value)||String(value).trim()===''||!Number.isFinite(Number(value)))throw Error('بيانات الحسابات غير مكتملة');return money(value,2);};
@@ -13,6 +15,11 @@ const tile=(label,value,tone='',action='')=>{
  const attributes=action?` type="button" ${action}`:'';
  return `<${tag}${attributes} class="op-card owner-account-tile"><small class="muted">${escape(label)}</small><strong class="${tone} ${formatted.length>14?'owner-amount-compact':''}">${escape(formatted)}</strong></${tag}>`;
 };
+const formula=[
+ ['liquidity','السيولة',''],['customers','ديون الزبائن','+'],
+ ['inventory','قيمة البضاعة','+'],['suppliers','ديون الموردين','−']
+];
+const formulaMarkup=()=>`<div class="account-formula" role="group" aria-label="مكوّنات صافي قيمة المشروع">${formula.map(([section,label,sign])=>`${sign?`<span aria-hidden="true">${sign}</span>`:''}<button type="button" data-account-section-link="${section}">${label}</button>`).join('')}</div>`;
 export async function renderOwnerAccounts({container,api,project,state,isCurrent=()=>true,onApprove,onHistory,onCustomers,onSuppliers,onManage}){
  const token=Symbol();versions.set(container,token);
  const current=()=>container.isConnected&&versions.get(container)===token&&isCurrent();if(!current())return;
@@ -31,17 +38,23 @@ export async function renderOwnerAccounts({container,api,project,state,isCurrent
   const retainedMarkup=state.retained_rate!=null&&state.retained_cap!=null
    ?`<section class="op-card owner-retained"><div class="op-row"><span>النسبة</span><b><bdi>${escape(state.retained_rate)}%</bdi></b></div><div class="op-row"><span>السقف</span><b>${escape(amount(state.retained_cap))}</b></div>${retained?.retained!=null?`<div class="op-row"><span>المتجمع للمحل</span><b class="positive">${escape(amount(retained.retained))}</b></div>`:''}</section>`
    :'<p class="muted small">تفاصيل حصة المحل غير متاحة في هذه القراءة</p>';
-  container.innerHTML=`<article class="op-card owner-value"><small class="muted">صافي قيمة المشروع</small><strong class="${Number(s.net_project_value)<0?'negative':''} ${net.length>14?'owner-value-compact':''}">${escape(net)}</strong><p class="muted small">السيولة + ديون الزبائن + قيمة البضاعة بسعر الشراء − ديون الموردين</p></article>
-    <section data-owner-daily><h2>ملخص اليوم</h2><p role="status">جارٍ تحميل ملخص اليوم…</p></section>
-    <h2>الديون الحالية</h2><div class="owner-account-grid">${tile('ديون لك على الزبائن',s.customer_debt,'','data-owner-customers')}${tile('ديون عليك للموردين',s.supplier_debt,'negative','data-owner-suppliers')}</div>
-    <div class="op-row"><h2>السيولة</h2>${onManage?'<button type="button" class="outline" data-owner-manage-accounts>إدارة حسابات الدفع</button>':''}</div><section class="op-card owner-liquidity"><div class="op-row"><span>إجمالي السيولة</span><b>${escape(amount(s.liquidity))}</b></div>${s.accounts.map(account=>`<button type="button" class="owner-liquidity-row" data-account-statement="${escape(account.id)}" aria-label="حركات حساب ${escape(account.name)}"><b>${escape(account.name)}</b><span class="${Number(account.balance)<0?'negative':''}">الرصيد الحالي <bdi>${escape(amount(account.balance))}</bdi></span></button>`).join('')}</section>
-    <h2>البضاعة الحالية</h2><div class="owner-account-grid">${tile('بسعر الشراء',s.inventory_cost)}${saleValue===null?'<article class="op-card owner-account-tile"><small class="muted">بسعر البيع</small><strong>—</strong></article>':tile('بسعر البيع',saleValue)}</div>
+  container.innerHTML=`<article class="op-card owner-value"><small class="muted">صافي قيمة المشروع</small><strong class="${Number(s.net_project_value)<0?'negative':''} ${net.length>14?'owner-value-compact':''}">${escape(net)}</strong>${formulaMarkup()}${Number(s.supplier_credit)>0?`<p class="muted small">ويُضاف رصيدك الدائن عند الموردين: ${escape(amount(s.supplier_credit))}</p>`:''}</article>
+    <section data-owner-daily><h2>ملخص اليوم</h2>${listSkeleton('جارٍ تحميل ملخص اليوم',2)}</section>
+    <section class="owner-account-section"><h2>الديون الحالية</h2><div class="owner-account-grid">${tile('ديون لك على الزبائن',s.customer_debt,'','data-owner-customers data-account-section="customers"')}${tile('ديون عليك للموردين',s.supplier_debt,'negative','data-owner-suppliers data-account-section="suppliers"')}</div></section>
+    <section class="owner-account-section" data-account-section="liquidity" tabindex="-1"><div class="op-row"><h2>السيولة</h2>${onManage?`<button type="button" class="outline" data-owner-manage-accounts aria-label="إدارة حسابات الدفع">${icon('settings',20)}</button>`:''}</div><section class="op-card owner-liquidity"><div class="op-row"><span>إجمالي السيولة</span><b>${escape(amount(s.liquidity))}</b></div>${s.accounts.map(account=>`<button type="button" class="owner-liquidity-row" data-account-statement="${escape(account.id)}" aria-label="حركات حساب ${escape(account.name)}"><b>${escape(account.name)}</b><span class="${Number(account.balance)<0?'negative':''}">الرصيد الحالي <bdi>${escape(amount(account.balance))}</bdi></span></button>`).join('')}</section></section>
+    <section class="owner-account-section" data-account-section="inventory" tabindex="-1"><h2>البضاعة الحالية</h2><div class="owner-account-grid">${tile('بسعر الشراء',s.inventory_cost)}${saleValue===null?'<article class="op-card owner-account-tile"><small class="muted">بسعر البيع</small><strong>—</strong></article>':tile('بسعر البيع',saleValue)}</div></section>
     <section data-owner-month><h2>الأرباح والخسائر للشهر الحالي</h2><p class="muted small">الفترة <bdi>${from}</bdi> إلى <bdi>${day}</bdi></p><p role="status">جارٍ تحميل ملخص الشهر…</p></section>
     <h2>حصة المحل من الأرباح</h2>${retainedMarkup}
     <button type="button" class="outline" data-owner-statement>كشف الحساب وحركة الحسابات</button>
     <p class="muted small">الأرصدة الحالية من العمليات المؤكدة. مراجعة الحركات والفترات التفصيلية متاحة في التقارير.</p>
     <section class="owner-approval-section"><h2>اعتماد حسابات الفترة</h2><p class="muted small">${escape(approval.status)}</p><button class="primary" data-owner-approve ${ready?'':'disabled'}>${escape(approval.label)}</button><button class="outline" data-owner-approvals>سجل الاعتمادات وتصدير التقرير</button></section>`;
   for(const [selector,action] of [['[data-owner-customers]',onCustomers],['[data-owner-suppliers]',onSuppliers],['[data-owner-approve]',onApprove],['[data-owner-approvals]',onHistory]])container.querySelector(selector).onclick=()=>{if(current())action?.();};
+  container.querySelectorAll('[data-account-section-link]').forEach(button=>button.onclick=()=>{
+   if(!current())return;
+   const target=container.querySelector(`[data-account-section="${button.dataset.accountSectionLink}"]`);
+   target?.focus({preventScroll:true});
+   target?.scrollIntoView({block:'start'});
+  });
   container.querySelector('[data-owner-manage-accounts]')?.addEventListener('click',()=>{if(current())onManage?.();});
   const showStatement=accountId=>{if(current())openOwnerAccountStatement({owner:container,api,project,state,accountId,isCurrent:current});};
   container.querySelector('[data-owner-statement]').onclick=()=>showStatement('');
