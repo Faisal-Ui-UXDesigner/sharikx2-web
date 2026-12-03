@@ -32,7 +32,14 @@ try{for(const engine of ['edge','webkit']){
    localStorage.setItem('owner-path-v2:'+projectId,JSON.stringify({'draft:cart':{items:[{product_id:'p',name:'صنف موزون',quantity:'1.005',unit_sale_price:'1.00',source_token:'s'}]},'draft:payment':{account_id:'cash'}}));
    await import('/app.js');
   });
-  await page.locator('[data-login]').click();await page.locator('[name=phone]').fill('0591234567');await page.locator('[name=password]').fill('1234');await page.locator('form').evaluate(form=>form.dispatchEvent(new Event('submit',{cancelable:true})));
+  async function signIn(){
+   await page.locator('[data-login]').click();
+   await page.locator('[data-phone-country]').selectOption('PS');
+   await page.locator('[name=phone]').fill('0591234567');
+   await page.locator('[name=password]').fill('1234');
+   await page.locator('form button[type=submit]').click();
+  }
+  await signIn();
   await page.locator('[data-retry-mode]').waitFor();
   assert.equal(await page.locator('.native-app,.op-app').count(),0);
   assert.equal(await page.evaluate(()=>calls.length),1); // Not even device claim after failure.
@@ -58,7 +65,7 @@ try{for(const engine of ['edge','webkit']){
    // Existing controller prevents automatic first-device registration in fixture.
    Api.prototype.deviceControl=async()=>({project_id:projectId,active_device_id:'other-device',active_device_name:'جهاز الاختبار',generation:1,last_seen_at:'2026-11-06T12:00:00Z',requested_device_id:null,requested_device_name:null,requested_at:null});
   });
-  await page.locator('[data-login]').click();await page.locator('[name=phone]').fill('0591234567');await page.locator('[name=password]').fill('1234');await page.locator('form').evaluate(form=>form.dispatchEvent(new Event('submit',{cancelable:true})));
+  await signIn();
   await page.locator('.native-app').waitFor();assert.equal(await page.locator('.op-app').count(),0);
   assert.deepEqual(errors,[]);
   console.log(`PASS ${engine}: actual app fails closed on unknown model despite cached v2 hint, explicit retry opens v2 without legacy writes, native HALF_UP preview/discount/one confirmed immutable sale, 320/390/1440; synthetic only`);
