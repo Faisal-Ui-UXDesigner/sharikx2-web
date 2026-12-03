@@ -9,7 +9,7 @@ export function purchaseCalculatorButton(input,target,onOpen){
  button.onclick=()=>onOpen(target,input,button);return button;
 }
 
-export function openPurchaseCalculator({owner,target,value,isCurrent=()=>true,onApply,onClose}){
+export function openPurchaseCalculator({owner,target,value,precision=2,isCurrent=()=>true,onApply,onClose}){
  const ownerCurrent=()=>owner?.isConnected&&(owner.tagName!=='DIALOG'||owner.open);
  if(!ownerCurrent()||!isCurrent()||document.querySelector('.purchase-calculator'))return;
  const model=purchaseCalculatorTarget(target),dialog=document.createElement('dialog');dialog.className='purchase-calculator';dialog.setAttribute('aria-label',model.title);
@@ -20,14 +20,14 @@ export function openPurchaseCalculator({owner,target,value,isCurrent=()=>true,on
  const current=()=>!ended&&dialog.isConnected&&dialog.open&&ownerCurrent()&&isCurrent();
  const finish=()=>{if(ended)return;ended=true;observer.disconnect();dialog.remove();onClose?.();};
  const reset=()=>{error.textContent='';output.textContent='اضغط = لعرض النتيجة';};
- const preview=()=>{if(!current())return;try{output.textContent='= '+evaluatePurchaseExpression(input.value);error.textContent='';}catch(failure){output.textContent='تعذر الحساب';error.textContent=failure.message;}};
+ const preview=()=>{if(!current())return;try{output.textContent='= '+evaluatePurchaseExpression(input.value,precision);error.textContent='';}catch(failure){output.textContent='تعذر الحساب';error.textContent=failure.message;}};
  input.oninput=reset;input.onkeydown=event=>{if(event.key==='='){event.preventDefault();preview();}};
  for(const button of form.querySelectorAll('[data-key]'))button.onclick=()=>{
   if(!current())return;const key=button.dataset.key;if(key==='='){preview();return;}
   const next=key==='مسح'?'':key==='⌫'?input.value.slice(0,-1):input.value+(key==='−'?'-':key);
   if(next.length<=96){input.value=next;reset();}input.focus();input.setSelectionRange(input.value.length,input.value.length);
  };
- form.onsubmit=event=>{event.preventDefault();event.stopPropagation();if(!current()){finish();return;}try{const result=calculatePurchaseExpression(input.value);onApply(result);finish();}catch(failure){if(current())error.textContent=failure.message;}};
+ form.onsubmit=event=>{event.preventDefault();event.stopPropagation();if(!current()){finish();return;}try{const result=calculatePurchaseExpression(input.value,precision);onApply(result);finish();}catch(failure){if(current())error.textContent=failure.message;}};
  form.querySelector('[data-cancel-calculator]').onclick=finish;dialog.oncancel=event=>{event.preventDefault();event.stopPropagation();finish();};dialog.onclose=finish;
  const observer=new MutationObserver(()=>{if(!current())finish();});observer.observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['open']});
  return dialog;

@@ -1,3 +1,5 @@
+import {amendmentRejected} from './owner-amendment.js';
+import {createStockCorrection} from './stock-correction-flow.js';
 import {entryRejectedBeforeReview} from './owner-partner-entry-errors.js';
 // New-model (accounting_version 2) server flows for the web, ported from the Android
 // OwnerPathFlow / OpeningMoneyFlow / OpeningStockFlow / OpeningProjectCreation.
@@ -57,7 +59,7 @@ export function createOwnerPath({api,project,device,storage=window.localStorage}
     if(pending.device!==device)throw new Error('هذا الطلب بدأ من متصفح آخر');
     const payload=structuredClone(pending.payload);let response;
     try{response=await call(pending.action,payload);}catch(error){
-      if(entryRejectedBeforeReview(pending.action,payload,error)){
+      if(entryRejectedBeforeReview(pending.action,payload,error)||amendmentRejected(pending.action,error)){
         const current=read();if(current.pending?.payload?.request_id===payload.request_id&&!current.pending.preview){delete current.pending;write(current);}
       }
       throw error;
@@ -99,7 +101,7 @@ export function createOwnerPath({api,project,device,storage=window.localStorage}
     cached(){state=scoped(read().cached,project);return {...snapshot(),local_only:true};},
     command:(action,values)=>begin(action,{values:structuredClone(values)}),
     prepareLock(agreed,missingGoods){
-      if(Object.keys(local(storage,`opening-stock-v2:${project}`).saves||{}).length||local(storage,`opening-stock-v2:${project}`).pending||local(storage,`opening-money-v2:${project}`).pending)
+      if(Object.keys(local(storage,`opening-stock-v2:${project}`).saves||{}).length||local(storage,`opening-stock-v2:${project}`).pending||local(storage,`opening-stock-v2:${project}`).correction_pending||local(storage,`opening-money-v2:${project}`).pending)
         throw new Error('عندك حفظ غير مكتمل في الفلوس أو البضاعة. افتحه وتحقق منه أولاً.');
       return begin('prepare_lock',{partners_agreed:agreed,ack_missing_goods:missingGoods});
     },
@@ -136,7 +138,7 @@ export function createOpeningMoney({api,project,device,storage=window.localStora
       return {...structuredClone(state),pending:read().pending||null};
     },
     async save(values){
-      if(read().pending)throw new Error('تحقق من نتيجة المراجعة السابقة أولاً');
+      if(read().pending||read().correction_pending)throw new Error('تحقق من نتيجة المراجعة السابقة أولاً');
       state=checked(await rpc('sharikx2_save_opening_money_draft_v1',{p_revision:state.revision,p_source_token:state.source_token,p_values:values}));
       return structuredClone(state);
     },
@@ -173,16 +175,19 @@ export function createOpeningStock({api,project,device,storage=window.localStora
   const checked=value=>{const v=scoped(value,project);if(!Array.isArray(v.products)||typeof v.opening_locked!=='boolean')throw new Error('بيانات البضاعة غير مكتملة');return v;};
   const review=(value,request)=>{const v=scoped(value,project);if(v.request_id!==request||!/^[a-f0-9]{64}$/.test(v.review_token||'')||!Array.isArray(v.lines))throw new Error('تغيّرت المراجعة. أعد المحاولة.');return v;};
   function accept(receipt){const saved=read();review(receipt,saved.pending.request_id);if(receipt.status!=='confirmed')throw new Error('التأكيد غير مكتمل');saved.receipt=receipt;delete saved.pending;write(saved);}
-  const snapshot=()=>({...structuredClone(state),pending:read().pending||null,saves:read().saves||{}});
+  const correction=createStockCorrection({read,write,call,state:()=>state,projectId:project,device});
+  const snapshot=()=>({...structuredClone(state),pending:read().pending||null,correction_pending:read().correction_pending||null,saves:read().saves||{}});
   return {
     snapshot,
+    prepareCorrection:correction.prepare,confirmCorrection:correction.confirm,cancelCorrection:correction.cancel,
     async finishGoods(){
       const local=read();
-      if(state?.opening_locked||local.pending||Object.keys(local.saves||{}).length||state?.goods_review_ready!==true||state.goods_review_supported!==true)throw Error('راجع وأكّد البضاعة أولًا قبل إنهاء القسم');
+      if(state?.opening_locked||local.pending||local.correction_pending||Object.keys(local.saves||{}).length||state?.goods_review_ready!==true||state.goods_review_supported!==true)throw Error('راجع وأكّد البضاعة أولًا قبل إنهاء القسم');
       const result=checked(await call('finish_goods',{revision:state.revision,goods_review_token:state.goods_review_token}));
       if(result.goods_reviewed!==true)throw Error('تغيّرت مراجعة البضاعة؛ أعد تحميلها');state=result;return snapshot();
     },
     async load(){
+      await correction.recover();
       const pending=read().pending;
       if(pending){ownRequest(pending);const r=await call('status',{request_id:pending.request_id});
         if(r.status==='confirmed')accept(r.receipt);
@@ -193,7 +198,7 @@ export function createOpeningStock({api,project,device,storage=window.localStora
     /** Save one product. The attempt (with its request id) is kept until the server answers. */
     async save(values,source,countedAt){
       if(state.opening_locked)throw new Error('أرقام البداية مثبتة. البضاعة السابقة تحتاج تصحيحاً.');
-      if(read().pending)throw new Error('تحقق من نتيجة المراجعة السابقة أولاً');
+      if(read().pending||read().correction_pending)throw new Error('تحقق من نتيجة المراجعة السابقة أولاً');
       const saved=read();saved.saves??={};
       const attempt=saved.saves[values.product_id]||{request_id:uuid(),revision:state.revision,values:structuredClone(values),source_token:source,counted_at:countedAt};
       saved.saves[values.product_id]=attempt;write(saved);
@@ -211,6 +216,7 @@ export function createOpeningStock({api,project,device,storage=window.localStora
       preparing=(async()=>{
       const saved=read();
       if(Object.keys(saved.saves||{}).length)throw Error('تحقق من حفظ الأصناف أولًا قبل المراجعة');
+      if(saved.correction_pending)throw Error('استكمل تصحيح البضاعة السابق أولًا');
       const resuming=!!saved.pending;
       if(!saved.pending){if(!Array.isArray(ids)||!ids.length||ids.length>1000||new Set(ids).size!==ids.length||ids.some(id=>typeof id!=='string'||!id))throw new Error('راجع من 1 إلى 1000 صنف مختلف');saved.pending={request_id:uuid(),revision:state.revision,product_ids:[...ids],device_id:device};write(saved);}
       const pending=read().pending,request=pending.request_id;ownRequest(pending);

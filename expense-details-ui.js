@@ -4,10 +4,10 @@ import {mountReceiptAction} from './receipt-ui.js';
 import {recordedReceiptPath} from './receipt.js';
 import {openReceiptUpload,receiptUploadAction} from './receipt-upload-ui.js';
 
-export function openExpenseDetails({item,api,projectId,mode,allowMutations,allowAttachments=true,onSaved,storage=api?.storage,isCurrent=()=>true}){
+export function openExpenseDetails({item,api,projectId,mode,allowMutations,onOwnerAmend,allowAttachments=true,onSaved,storage=api?.storage,isCurrent=()=>true}){
  if(!item||!isCurrent()||document.querySelector('.expense-details-dialog'))return;
  const dialog=document.createElement('dialog');dialog.className='expense-details-dialog';dialog.setAttribute('aria-label','تفاصيل المصروف');
- dialog.innerHTML=`<h2>تفاصيل المصروف</h2><div class="panel row"><div><b>${escape(item.description)}</b><p>${['daily_wage','daily_wages'].includes(item.category)?'يوميات':'مصروف'}</p><small>${escape(timestamp(item.created_at||item.occurred_at))}</small></div><strong class="expense-amount">${expenseMoney(item.amount)}</strong></div><div class="panel row"><span>الدفع من</span><b>${escape(item.account?.name||'غير محدد')}</b></div><div data-expense-receipt></div><div class="actions">${mode==='owner'&&allowMutations?'<button data-edit>تعديل</button><button data-delete class="danger">حذف</button>':''}<button data-close class="primary">إغلاق</button></div>`;
+ dialog.innerHTML=`<h2>تفاصيل المصروف</h2><div class="panel row"><div><b>${escape(item.description)}</b><p>${['daily_wage','daily_wages'].includes(item.category)?'يوميات':'مصروف'}</p><small>${escape(timestamp(item.created_at||item.occurred_at))}</small></div><strong class="expense-amount">${expenseMoney(item.amount)}</strong></div><div class="panel row"><span>الدفع من</span><b>${escape(item.account?.name||'غير محدد')}</b></div>${item.cancelled_at?`<p class="muted">مصروف ملغى · المبلغ الأصلي ${expenseMoney(item.cancelled_amount??item.amount)}</p>`:''}<div data-expense-receipt></div><div class="actions">${mode==='owner'&&allowMutations?'<button data-edit>تعديل</button><button data-delete class="danger">حذف</button>':''}<button data-close class="primary">إغلاق</button></div>`;
  let ended=false,child=null;
  const current=()=>!ended&&dialog.isConnected&&dialog.open&&isCurrent();
  const close=()=>{if(ended||child?.isConnected)return;ended=true;observer.disconnect();dialog.remove();};
@@ -26,6 +26,9 @@ export function openExpenseDetails({item,api,projectId,mode,allowMutations,allow
   };
  }
  const options={api,projectId,item,mode,onSaved:()=>{const notify=current();close();if(notify)onSaved?.();}};
+ if(mode==='owner'&&onOwnerAmend&&!item.cancelled_at){
+  for(const [kind,label] of onOwnerAmend.kinds){const button=document.createElement('button');button.type='button';button.className='outline';button.dataset.ownerExpenseAmend=kind;button.textContent=label;dialog.querySelector('.actions').prepend(button);button.onclick=()=>{if(!current())return;close();onOwnerAmend.run(item,kind);};}
+ }
  dialog.querySelector('[data-edit]')?.addEventListener('click',()=>{if(current())editExpense(options);});
  dialog.querySelector('[data-delete]')?.addEventListener('click',()=>{if(current())deleteExpense(options);});
  return dialog;

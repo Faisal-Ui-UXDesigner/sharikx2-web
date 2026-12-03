@@ -55,3 +55,13 @@ test('purchase details preserve historical fractional cost/quantity and label cu
  assert.deepEqual(calls[0][4],{id:'eq.purchase'});assert.equal(JSON.stringify(source),before);
  source.purchases[0].items[0].purchase_id='foreign';await assert.rejects(loadOwnerPurchaseDetails(api,projectId,'purchase'));
 });
+
+test('purchase details show recorded stock cost, debt relief and supplier credit for each return',async()=>{
+ const source=historyFixture(),purchase=source.purchases[0];
+ purchase.returns=[{id:'return',purchase_id:purchase.id,project_id:projectId,created_at:'2026-10-01T10:00:00Z',total:'3.25',debt_reduction:'1.25',credit_amount:'2',inventory_cost:'2.1250',discount_reversal:'0.1'}];
+ const api={rows:async()=>[purchase]};
+ const result=await loadOwnerPurchaseDetails(api,projectId,purchase.id);
+ assert.deepEqual(result.returns[0],{id:'return',date:'2026-10-01T10:00:00Z',total:'3.25',debtReduction:'1.25',credit:'2',stockCost:'2.1250',discountReversal:'0.1'});
+ purchase.returns[0].purchase_id='foreign';
+ await assert.rejects(loadOwnerPurchaseDetails(api,projectId,purchase.id));
+});

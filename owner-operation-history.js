@@ -52,9 +52,15 @@ export async function loadOwnerSaleDetails(api,projectId,saleId){
  })});
 }
 export async function loadOwnerPurchaseDetails(api,projectId,purchaseId){
- const result=await api.rows('purchases',projectId,'*,supplier:sharikx2_suppliers(name,phone),items:sharikx2_purchase_items(*,product:sharikx2_products(name,base_unit)),payments:sharikx2_purchase_payments(amount,account:sharikx2_accounts(name))',0,{id:`eq.${purchaseId}`});
+ const result=await api.rows('purchases',projectId,'*,supplier:sharikx2_suppliers(name,phone),items:sharikx2_purchase_items(*,product:sharikx2_products(name,base_unit)),payments:sharikx2_purchase_payments(amount,account:sharikx2_accounts(name)),returns:sharikx2_purchase_returns(id,purchase_id,project_id,created_at,total,debt_reduction,credit_amount,inventory_cost,discount_reversal)',0,{id:`eq.${purchaseId}`});
  if(!Array.isArray(result)||result.length!==1)throw invalid();const row=result[0];scope(row,projectId);if(row.id!==purchaseId)throw invalid();
- const ids=new Set();return freeze({kind:'purchases',id:row.id,number:text(row.invoice_number),date:row.purchased_at||row.created_at,status:text(row.status),supplier:text(row.supplier?.name)||'بدون مورد',total:amount(row.total),paid:row.paid_amount==null?null:amount(row.paid_amount),debt:row.debt_amount==null?null:amount(row.debt_amount),
+ const returns=list(row.returns??[]).map(record=>{
+  scope(record,projectId);if(record.purchase_id!==purchaseId)throw invalid();
+  return {id:record.id,date:record.created_at,total:amount(record.total),debtReduction:amount(record.debt_reduction),credit:amount(record.credit_amount),stockCost:amount(record.inventory_cost),discountReversal:amount(record.discount_reversal??0)};
+ });
+ if(new Set(returns.map(record=>record.id)).size!==returns.length)throw invalid();
+ returns.sort((a,b)=>(auditInstant(b.date)??0)-(auditInstant(a.date)??0)||a.id.localeCompare(b.id));
+ const ids=new Set();return freeze({returns,kind:'purchases',id:row.id,number:text(row.invoice_number),date:row.purchased_at||row.created_at,status:text(row.status),supplier:text(row.supplier?.name)||'بدون مورد',total:amount(row.total),paid:row.paid_amount==null?null:amount(row.paid_amount),debt:row.debt_amount==null?null:amount(row.debt_amount),
   items:list(row.items).map(item=>{
    if(!text(item?.id)||ids.has(String(item.id))||item.purchase_id!=null&&item.purchase_id!==purchaseId)throw invalid();ids.add(String(item.id));
    return {name:text(item.product_name)||text(item.product?.name)||'صنف',currentName:!text(item.product_name)&&!!text(item.product?.name),unit:text(item.product?.base_unit),quantity:amount(item.quantity_pieces),cost:amount(item.unit_cost),total:amount(item.line_total)};

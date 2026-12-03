@@ -5,7 +5,7 @@ const amount=value=>value===null||value===undefined?'—':escape(money(value,2))
 export function openingStockMarkup(state){
  const view=openingStockView(state),saving=Object.keys(state.saves||{}).length;
  const body=`<section class="op-card opening-stock-totals"><h2>قيمة البضاعة بسعر الشراء</h2><div><span><small>المؤكد · ${view.confirmedCount} أصناف</small><b>${amount(view.confirmedValue)}</b></span><span><small>بانتظار التأكيد · ${view.pendingIds.length} أصناف</small><b>${amount(view.pendingValue)}</b></span></div></section>
- <div class="op-row opening-stock-list-heading"><h2>البضاعة الموجودة</h2>${!state.opening_locked?`<button type="button" class="op-icon" data-add aria-label="إضافة صنف">${icon('plus')}</button>`:''}</div>
+ <div class="op-row opening-stock-list-heading"><h2>البضاعة الموجودة</h2>${!state.opening_locked||state.omitted_stock_supported===true?`<button type="button" class="op-icon" data-add aria-label="إضافة صنف">${icon('plus')}</button>`:''}</div>
  <p class="muted small">بضاعة كانت موجودة قبل البداية. ما تشتريه لاحقًا يدخل كفاتورة شراء.</p>
  <label class="opening-stock-search">بحث باسم الصنف أو الباركود<input type="search" data-opening-search placeholder="ابحث باسم الصنف أو الباركود"></label><div class="op-chips scroll" data-opening-categories></div>
  ${saving?`<p class="op-warn">${saving} صنف لم يكتمل حفظه. <button type="button" class="outline" data-resave>التحقق واستكمال الحفظ</button></p>`:''}<div data-opening-items></div>`;

@@ -41,7 +41,8 @@ function plain({n,scale}){
  const digits=absolute(n).toString().padStart(scale+1,'0');
  return (n<0n?'-':'')+(scale?digits.slice(0,-scale)+'.'+digits.slice(-scale):digits);
 }
-export function evaluatePurchaseExpression(input){
+export function evaluatePurchaseExpression(input,precision=2){
+ if(!Number.isInteger(precision)||precision<0||precision>12)throw invalid();
  const source=normalize(input);let position=0;
  const number=()=>{
   const match=/^-?(?:\d+(?:\.\d*)?|\.\d+)/.exec(source.slice(position));
@@ -64,11 +65,11 @@ export function evaluatePurchaseExpression(input){
  }
  if(position!==source.length)throw invalid();
  const numeric=Number(plain(result));if(!Number.isFinite(numeric)||(result.n!==0n&&numeric===0))throw invalid();
- if(result.scale>2)result=compact((result.n<0n?-1n:1n)*roundedRatio(absolute(result.n),pow(result.scale-2)),2);
+ if(result.scale>precision)result=compact((result.n<0n?-1n:1n)*roundedRatio(absolute(result.n),pow(result.scale-precision)),precision);
  return plain(result);
 }
-export function calculatePurchaseExpression(input){
- const result=evaluatePurchaseExpression(input);
+export function calculatePurchaseExpression(input,precision=2){
+ const result=evaluatePurchaseExpression(input,precision);
  if(Number(result)<=0)throw Error('أدخل عملية صحيحة بنتيجة أكبر من صفر');return result;
 }
 const targets=Object.freeze({

@@ -1,3 +1,4 @@
+import {partnerMovementAmendable} from './owner-amendment.js';
 import {showPartnerBalance,partnerEventMatches} from './owner-partner-statement.js';
 import {escape,money} from './ui.js';
 import {decimalSum} from './decimal-sum.js';
@@ -9,7 +10,7 @@ const button=(label,attribute)=>`<button type="button" class="outline" ${attribu
 const row=(label,value,tone='',hint='')=>`<div class="partner-detail-row"><span>${label}${hint?`<small class="muted">${hint}</small>`:''}</span><b class="${tone}">${value}</b></div>`;
 const nameOf=(state,id)=>(state.profit?.partners||[]).find(person=>person.id===id)?.name||
  (state.partners||[]).find(person=>person.id===id)?.name||'شريك';
-const titleOf=kind=>({partner_entry:'دخول شريك',shares:'تغيير نسب الشركاء',retained_terms:'تغيير حصة المحل والسقف',exit:'خروج شريك',exit_payment:'دفعة من رصيد شريك خرج',approve:'اعتماد حسابات فترة',capital_increase:'زيادة رأس مال',partner_loan:'ذمة للشريك على المحل',cash_borrowing:'ذمة على الشريك للمحل',profit_withdrawal:'سحب أرباح',capital_return:'رد رأس مال',loan_repayment:'سداد قرض شريك',debt_repayment:'تحصيل ذمة شريك'}[kind]||'حركة شريك');
+const titleOf=kind=>({partner_movement_amendment:'تصحيح حركة شريك',partner_entry:'دخول شريك',shares:'تغيير نسب الشركاء',retained_terms:'تغيير حصة المحل والسقف',exit:'خروج شريك',exit_payment:'دفعة من رصيد شريك خرج',approve:'اعتماد حسابات فترة',capital_increase:'زيادة رأس مال',partner_loan:'ذمة للشريك على المحل',cash_borrowing:'ذمة على الشريك للمحل',profit_withdrawal:'سحب أرباح',capital_return:'رد رأس مال',loan_repayment:'سداد قرض شريك',debt_repayment:'تحصيل ذمة شريك'}[kind]||'حركة شريك');
 const filterOf=kind=>({partner_entry:'entries',shares:'shares',retained_terms:'retained',exit:'exits',exit_payment:'exits',approve:'approvals'}[kind]||'balances');
 
 export function ownerPartnersMarkup(state,partnerId=null,expanded=false){
@@ -52,7 +53,7 @@ export function ownerPartnersMarkup(state,partnerId=null,expanded=false){
  return body;
 }
 
-export function renderOwnerPartnerHistory(container,state,{partnerId=null,filter='all',onFilter,onExitPayment}={}){
+export function renderOwnerPartnerHistory(container,state,{partnerId=null,filter='all',onFilter,onExitPayment,onAmend}={}){
  const filters=[['all','الكل'],['entries','دخول شريك'],['shares','نسب الشركاء'],['retained','حصة المحل'],['balances','الذمم والحركات'],['exits','خروج الشركاء'],['approvals','الاعتمادات']];
  container.innerHTML=`<h2>سجل الشركاء</h2><p class="muted small">الحركات والاتفاقات محفوظة بالتاريخ ولا تغيّر السجلات السابقة.</p><div class="op-chips scroll">${filters.map(([id,title])=>`<button type="button" class="op-chip ${id===filter?'on':''}" data-partner-filter="${id}" aria-pressed="${id===filter}">${title}</button>`).join('')}</div><div data-partner-events></div>`;
  const results=container.querySelector('[data-partner-events]');
@@ -66,7 +67,7 @@ export function renderOwnerPartnerHistory(container,state,{partnerId=null,filter
    const values=event.snapshot?.review?.values;
    cards.push(`<article class="op-card"><b>${titleOf(event.kind)}</b>${event.partner_id?`<span>${escape(nameOf(state,event.partner_id))}</span>`:''}<small class="muted">${escape(auditTimestamp(event.occurred_at))}</small>
     ${event.kind==='partner_entry'&&values?`<p>${values.entry_mode==='shop_contribution'?'ضخ مال للمحل':'شراء حصة بدفع شخصي خارج حسابات المحل'}</p>${(event.snapshot?.review?.plan?.partners||[]).filter(person=>!partnerId||person.id===partnerId).map(person=>`<p>${escape(person.name)} · رأس المال <bdi>${amount(person.capital_before)} ← ${amount(person.capital_after)}</bdi></p>`).join('')}`:''}
-    ${values?.amount!=null?`<strong>${amount(values.amount)}</strong>`:''}
+    ${values?.amount!=null?`<strong>${amount(event.latest_amendment?.new_amount??values.amount)}</strong>`:''}${event.latest_amendment?`<p class="muted small">تصحيح محفوظ · ${escape(event.latest_amendment.reason||'')}</p>`:''}${partnerId&&state.partner_movement_amendment_bridge===1&&partnerMovementAmendable(event)?button('تصحيح أو إلغاء الحركة',`data-partner-amend="${escape(event.request_id)}"`):''}
     ${event.kind==='shares'&&values?.shares?`<small class="muted">${values.shares.map(person=>`${escape(nameOf(state,person.id))} <bdi>${escape(person.share)}%</bdi>`).join(' · ')}</small>`:''}
     ${event.kind==='retained_terms'&&values?`<small class="muted">النسبة ${escape(values.retained_rate)}% · السقف ${amount(values.retained_cap)}</small>`:''}</article>`);
   }
@@ -75,6 +76,7 @@ export function renderOwnerPartnerHistory(container,state,{partnerId=null,filter
  }
  draw(filter);
  container.addEventListener('click',event=>{
+  const amend=event.target.closest('[data-partner-amend]');if(amend){const source=(state.finance_events||[]).find(row=>row.request_id===amend.dataset.partnerAmend);if(source)onAmend?.(source);return;}
   const exit=event.target.closest('[data-exit-pay]');
   if(exit){onExitPayment?.(exit.dataset.exitPay);return;}
   const button=event.target.closest('[data-partner-filter]');

@@ -21,3 +21,5 @@ test('unsafe malformed unsupported or overlong expressions fail without executin
 test('calculator target records are frozen and unknown targets fail closed',()=>{
  assert.ok(Object.isFrozen(purchaseCalculatorTarget('cost')));assert.equal(purchaseCalculatorTarget('quantity').title,'حاسبة الكمية');assert.equal(purchaseCalculatorTarget('cost').title,'حاسبة سعر الشراء');assert.throws(()=>purchaseCalculatorTarget('price'));assert.throws(()=>purchaseCalculatorTarget('__proto__'));
 });
+
+test('stock correction calculator keeps three quantity places and four cost places without changing purchase defaults',()=>{assert.equal(evaluate('1/8',3),'0.125');assert.equal(calculate('1/8',4),'0.125');assert.equal(evaluate('1.23456',4),'1.2346');assert.equal(evaluate('1/8'),'0.13');for(const scale of [-1,13,.5,NaN])assert.throws(()=>evaluate('1',scale));});

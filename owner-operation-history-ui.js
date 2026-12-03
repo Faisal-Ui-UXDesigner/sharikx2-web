@@ -5,7 +5,7 @@ import {openExpenseDetails} from './expense-details-ui.js';
 import {palestineDate} from './financial.js';
 const versions=new WeakMap();
 
-export async function renderOwnerHistory({api,projectId,container,owner,isCurrent=()=>true,onReturn,inline=false}){
+export async function renderOwnerHistory({api,projectId,container,owner,isCurrent=()=>true,onReturn,onExpenseAmend,expenseAmendment=false,descriptionAmendment=false,inline=false}){
  const version=Symbol();versions.set(container,version);
  const current=()=>versions.get(container)===version&&container.isConnected&&owner.isConnected&&isCurrent();if(!current())return;
  container.innerHTML='<label class="op-field">بحث في سجل العمليات<input type="search" data-owner-history-search placeholder="رقم العملية، الاسم، الجوال أو وصف المصروف"></label><p class="muted small">'+(inline?'مبيعات ومصاريف اليوم؛ البحث يشمل السجلات السابقة التي اكتملت قراءتها.':'السجل يشمل المبيعات والمصاريف وفواتير الشراء. البحث في جميع السجلات التي اكتملت قراءتها.')+'</p><div data-owner-records></div><p role="alert"></p><button class="outline" data-owner-history-retry hidden>إعادة تحميل السجل</button><button class="outline" data-owner-history-more hidden>تحميل المزيد</button>';
@@ -17,7 +17,7 @@ export async function renderOwnerHistory({api,projectId,container,owner,isCurren
   more.hidden=selected.remaining===0;
   records.querySelectorAll('[data-owner-operation]').forEach(button=>button.onclick=()=>{
    if(!current()||busy)return;const card=selected.rows[Number(button.dataset.ownerOperation)];
-   if(card.kind==='expenses')openExpenseDetails({api,projectId,item:data.records.get('expenses:'+card.id),mode:'owner',allowMutations:false,allowAttachments:false,isCurrent:current});
+   if(card.kind==='expenses')openExpenseDetails({api,projectId,item:data.records.get('expenses:'+card.id),mode:'owner',allowMutations:false,onOwnerAmend:onExpenseAmend&&(expenseAmendment||descriptionAmendment)?{run:onExpenseAmend,kinds:expenseAmendment?[['edit','تعديل'],['cancel','إلغاء المصروف']]:[['description','تصحيح الوصف']]}:undefined,allowAttachments:false,isCurrent:current});
    else openOwnerOperationDetails({api,owner,projectId,kind:card.kind,id:card.id,isCurrent:current,onReturn});
   });
  }

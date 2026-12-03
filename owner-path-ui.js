@@ -1,3 +1,6 @@
+import {openPartnerAmendment,openOwnerExpenseAmendment} from './owner-amendment-ui.js';
+import {amendmentMessage} from './owner-amendment.js';
+import {openStockMetadata,openStockCorrection,stockCorrectionReviewMarkup} from './stock-correction-ui.js';
 import {checkedPartnerSetup,proposedSetupCapital,setupTotalMatches} from './owner-partner-setup.js';
 import {partnerEntryAvailability} from './owner-partner-entry.js';
 import {renderPartnerEntry,partnerEntryReviewMarkup} from './owner-partner-entry-ui.js';
@@ -51,7 +54,7 @@ const m=v=>v===null||v===undefined||v===''?'—':fmt(v,2);
 const e=escape;
 const STATUS={done:'مكتمل',in_progress:'قيد الاستكمال',not_started:'لم تكتبه بعد'};
 const ERRORS={FREE_PARTNER_LIMIT:'الخطة المجانية تسمح بشريكين فعالين. اشترك لإضافة شريك آخر.',INSUFFICIENT_PARTNER_CAPITAL:'رأس المال المنقول أكبر من رصيد الشريك. أعد مراجعة المبالغ.',EXPLICIT_SHARES_REQUIRED:'أدخل نسبًا صريحة لكل الشركاء ومجموعها 100%.',INVALID_CAPITAL_TRANSFER:'راجع مبالغ رأس المال المنقولة من الشركاء.',REVISION_CHANGED:'تغيّرت بيانات المحل. أعد تحميلها وراجع المبالغ والنسب.',DEVICE_STILL_ACTIVE:'الجهاز القديم ظهر خلال آخر 24 ساعة. اطلب نقل التحكم ووافق عليه منه.',OWNER_REQUIRED:'هذا الحساب ليس مالك المحل.',STALE_REVISION:'تغيّرت بيانات المحل. أعد التحميل وراجع.',INSUFFICIENT_STOCK:'الكمية أكثر من المتاح.',FREE_PLAN_LIMIT:'وصلت حد الخطة المجانية.'};
-const friendly=error=>{const raw=String(error?.message||error||'');for(const [code,text] of Object.entries(ERRORS))if(raw.includes(code))return text;
+const friendly=error=>{const amendment=amendmentMessage(error);if(amendment)return amendment;const raw=String(error?.message||error||'');for(const [code,text] of Object.entries(ERRORS))if(raw.includes(code))return text;
   if(/[؀-ۿ]/.test(raw))return raw;return 'تعذر إكمال الطلب. تحقق من الاتصال وحاول مرة ثانية.';};
 const dec=v=>{const n=Number(v);return Number.isFinite(n)?n:0;};
 const sum2=values=>decimalSum(values.map(dec));
@@ -67,7 +70,7 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme}){
   const customerView={query:'',archived:false,limit:20};
   const inventoryView=createInventoryViewStore();
   let partnerHistoryFilter='all',partnerEntryStage=0,partnerExpanded=false;
-  let state=null,page='cashier',busy=false,closed=false,selectedPartner=null,moneyState=null,stockState=null,stockReviewOpen=false,returnTo='cashier';
+  let state=null,page='cashier',busy=false,closed=false,selectedPartner=null,moneyState=null,stockState=null,stockReviewOpen=false,stockCorrectionOpen=false,returnTo='cashier';
   const alive=()=>!closed&&app.isConnected;
   const say=text=>notice?.(text);
   function showError(text){const node=app.querySelector('[data-error]');if(node){node.textContent=text;node.hidden=false;node.scrollIntoView({block:'nearest'});}else say(text);}
@@ -217,7 +220,7 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme}){
       ${s.opening_locked?'<button type="button" class="ghost" data-go="review">مراجعة أرقام البداية</button>':''}
       ${s.opening_locked?'':ui.checklist_hidden?'<button class="ghost" data-show>إظهار قائمة تجهيز محلك</button>':''}
       ${held?`<button class="ghost" data-held-list>المبيعات المعلقة (${held})</button>`:''}<h2>سجل العمليات</h2><section data-owner-inline-history></section><button type="button" class="ghost" data-go="history">عرض سجل العمليات الكامل</button>`);
-    void renderOwnerHistory({api,projectId:project.id,container:app.querySelector('[data-owner-inline-history]'),owner:app,inline:true,isCurrent:()=>alive()&&page==='cashier'&&!busy,onReturn:Number(state.return_bridge)===1?id=>saleReturn(id):undefined});
+    void renderOwnerHistory({api,projectId:project.id,container:app.querySelector('[data-owner-inline-history]'),owner:app,inline:true,onExpenseAmend:ownerExpenseAmend,expenseAmendment:state?.expense_amendment_bridge===1,descriptionAmendment:state?.expense_description_online_bridge===1,isCurrent:()=>alive()&&page==='cashier'&&!busy,onReturn:Number(state.return_bridge)===1?id=>saleReturn(id):undefined});
     on('[data-open]',node=>{const t=node.dataset.open;if(!t)return;if(t==='money')openMoney('cashier');else if(t==='goods')openGoods('cashier');else go(t);});
     on('[data-go]',node=>go(node.dataset.go));
     on('[data-debts]',node=>openDebts(node.dataset.debts));
@@ -277,7 +280,7 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme}){
   function runStock(work,done){
     return run(async()=>{try{return await work();}catch(error){const fresh=stockFlow.snapshot();if(Array.isArray(fresh.products))stockState=fresh;throw error;}},done);
   }
-  function openGoods(from){returnTo=from;page='goods';stockReviewOpen=false;runStock(stockFlow.load,value=>{stockState=value;render();});}
+  function openGoods(from){returnTo=from;page='goods';stockReviewOpen=false;stockCorrectionOpen=false;runStock(stockFlow.load,value=>{stockState=value;render();});}
   function reviewStock(ids){
     runStock(()=>stockFlow.prepare(ids),value=>{
       if(value.status==='confirmed'||value.status==='review_reset'){if(value.status==='review_reset')say('أُغلقت المراجعة السابقة. راجع الأصناف من جديد.');openGoods(returnTo);}
@@ -291,31 +294,62 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme}){
       stockEditor(fresh.products.find(row=>row.product.id===id));
     });
   }
+  function afterStockCorrection(receipt){
+    stockCorrectionOpen=false;say('تم حفظ التصحيح في السجل');
+    if(receipt.new_product&&returnTo==='sale')reload('sale');else openGoods(returnTo);
+  }
+  function correctStock(item,omitted=false){
+    if(stockState.correction_pending)return resumeStockCorrection();
+    if(stockState.correction_supported!==true||omitted&&stockState.omitted_stock_supported!==true)return showError('هذا التصحيح يحتاج تحديث خدمة المشروع');
+    openStockCorrection({state:stockState,item,omitted,sheet,error:sheetError,onSubmit:values=>runStock(()=>stockFlow.prepareCorrection(values),value=>{closeSheet();if(value.status==='confirmed')return afterStockCorrection(value);stockState=stockFlow.snapshot();stockCorrectionOpen=true;render();})});
+  }
+  function resumeStockCorrection(){runStock(()=>stockFlow.prepareCorrection(null),value=>{if(value.status==='confirmed')return afterStockCorrection(value);stockState=stockFlow.snapshot();stockCorrectionOpen=true;render();});}
+  function omittedStock(barcode){
+    returnTo='sale';page='goods';stockCorrectionOpen=false;
+    runStock(stockFlow.load,value=>{stockState=value;render();correctStock({product:{id:crypto.randomUUID(),barcode,quantity_pieces:'0',weighted_unit_cost:'0'},source_token:value.new_source_token},true);});
+  }
+  function metadataStock(item){openStockMetadata({state:stockState,item,sheet,error:sheetError,onSubmit:changes=>runStock(async()=>{
+      const generation=api.generation;
+      const controller=await deviceRpc('claim_sharikx2_device_control_v1',{p_device_name:DEVICE_NAME});
+      if(!controller?.is_active)throw Error('DEVICE_CONTROL_REQUIRED');
+      if(!alive()||api.generation!==generation)throw Error('SESSION_CLOSED');
+      await api.updateProduct(item.product.id,changes,{projectId:project.id,activeOnly:true});
+      return stockFlow.load();
+    },fresh=>{closeSheet();stockState=fresh;render();say('تم حفظ بيانات الصنف');})});}
   function goods(){
     const s=stockState;if(!s){frame('<p>تعذر تحميل البضاعة</p><button class="outline" data-stock-retry>إعادة المحاولة</button>');on('[data-stock-retry]',()=>openGoods(returnTo));return;}
+    if(stockCorrectionOpen&&s.correction_pending?.preview){
+      const preview=s.correction_pending.preview;frame(stockCorrectionReviewMarkup(preview),'<button class="primary" data-correction-commit>تأكيد التصحيح</button><button class="outline" data-correction-back>رجوع للبضاعة</button>');
+      on('[data-correction-commit]',()=>runStock(()=>stockFlow.confirmCorrection(preview.review_token),afterStockCorrection));
+      on('[data-correction-back]',()=>{stockCorrectionOpen=false;render();});return;
+    }
     if(stockReviewOpen&&s.pending?.preview){
       frame(openingReviewMarkup(s.pending.preview),'<button class="primary" data-commit>تأكيد الرصيد</button><button class="outline" data-back-stock-list>رجوع للبضاعة</button>');
       on('[data-commit]',()=>runStock(()=>stockFlow.commit(s.pending.preview.review_token),()=>{say('تم تأكيد الرصيد');openGoods(returnTo);}));
       on('[data-back-stock-list]',()=>{stockReviewOpen=false;render();});
       on('[data-review-edit]',node=>editReviewedStock(node.dataset.reviewEdit));return;
     }
-    const {body,footer,view}=openingStockMarkup(s);frame(body,footer);
+    const {body,footer,view}=openingStockMarkup(s);const correction=s.correction_pending;
+    frame((correction?'<section class="op-card"><b>تصحيح رصيد بانتظار التأكيد</b><p>استكمل الطلب نفسه أو ألغِ مراجعته قبل تعديل البضاعة.</p><button class="primary" data-correction-resume>استكمال مراجعة التصحيح</button><button class="outline" data-correction-cancel>إلغاء مراجعة التصحيح</button></section>':'')+body,footer);
+    on('[data-correction-resume]',resumeStockCorrection);
+    on('[data-correction-cancel]',()=>runStock(async()=>{await stockFlow.cancelCorrection();return stockFlow.load();},fresh=>{stockState=fresh;render();}));
     bindOpeningStockList(app,view,stockFilter,item=>{
       if(busy)return;
+      if(s.correction_pending)return resumeStockCorrection();
       if(s.pending){
         if(s.pending.product_ids?.includes(item.id))return reviewStock([]);
         return sheet('لديك مراجعة رصيد معلقة','<p>استكمل المراجعة الحالية أو ألغها قبل تعديل صنف آخر.</p>',[['استكمال المراجعة',()=>{closeSheet();reviewStock([]);}],['رجوع',closeSheet]]);
       }
-      if(item.confirmed)return say('رصيد الصنف مؤكد. تعديل الكمية يحتاج مسار تصحيح البضاعة، ولا نعيد تسجيل رصيد البداية.');
+      if(item.confirmed)return sheet(item.name,'<p>اختر تعديل البيانات أو تصحيح رصيد البداية بقيد موثق.</p>',[['تعديل بيانات الصنف',()=>{closeSheet();metadataStock(item.server);}],['تصحيح رصيد البداية',()=>{closeSheet();correctStock(item.server);}] ]);
       if(s.saves?.[item.id])return say('تحقق من حفظ الصنف السابق أولًا عبر استكمال الحفظ.');
       stockEditor(item.server);
     });
-    on('[data-add]',()=>s.pending?say('استكمل المراجعة السابقة أو ألغها أولًا'):stockEditor(null));
+    on('[data-add]',()=>s.correction_pending?resumeStockCorrection():s.pending?say('استكمل المراجعة السابقة أو ألغها أولًا'):s.opening_locked?correctStock({product:{id:crypto.randomUUID(),barcode:'',quantity_pieces:'0',weighted_unit_cost:'0'},source_token:s.new_source_token},true):stockEditor(null));
     on('[data-confirm]',()=>reviewStock(s.pending?[]:openingReviewBatch(view)));
     on('[data-reset-review]',()=>runStock(async()=>{await stockFlow.cancel();return stockFlow.load();},value=>{stockState=value;render();}));
     on('[data-resave]',()=>runStock(async()=>{for(const attempt of Object.values(stockFlow.snapshot().saves))await stockFlow.save(attempt.values,attempt.source_token,attempt.counted_at);return stockFlow.load();},value=>{stockState=value;render();}));
     on('[data-finish]',()=>runStock(stockFlow.finishGoods,()=>{say('تم حفظ اكتمال البضاعة');reload(returnTo);}));
-    on('[data-later]',()=>go(returnTo));
+    on('[data-later]',()=>reload(returnTo));
   }
   function stockEditor(row,barcode=''){
     const p=row?.product,d=row?.draft?.values_json||null,id=p?.id||crypto.randomUUID();
@@ -553,7 +587,7 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme}){
   }
   function unregistered(value){
     sheet('هذا الباركود غير مسجّل عندك',`<p class="muted">أضف الصنف لتكمل البيع. الأصناف الموجودة في السلة محفوظة.</p><p dir="ltr"><b>${e(value)}</b></p>`,
-      [['كانت موجودة عندي',()=>{if(state.opening_locked)return say('أرقام البداية مثبتة. البضاعة السابقة تحتاج تصحيحاً موثقاً.');closeSheet();openGoods('sale');}],['اشتريتها جديدة',()=>newProduct(value)]]);
+      [['كانت موجودة عندي',()=>{closeSheet();if(state.opening_locked)omittedStock(value);else openGoods('sale');}],['اشتريتها جديدة',()=>newProduct(value)]]);
   }
   function saleItem(id,index){
     const row=product(id);if(!row)return showError('الصنف غير متاح الآن');const p=row.product;
@@ -616,7 +650,7 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme}){
     on('[data-expand-partner]',()=>{partnerExpanded=!partnerExpanded;render();});
     const history=app.querySelector('[data-partner-history]');
     if(history)renderOwnerPartnerHistory(history,state,{
-      partnerId,filter:partnerHistoryFilter,onFilter:value=>{partnerHistoryFilter=value;},
+      partnerId,onAmend:event=>{if(!busy&&!state.pending)openPartnerAmendment({event,sheet,error:sheetError,submit:values=>run(()=>flow.command('partner_movement_amendment',values),()=>{closeSheet();say('تم حفظ تعديل الحركة');reload('statement');})});},filter:partnerHistoryFilter,onFilter:value=>{partnerHistoryFilter=value;},
       onExitPayment:id=>{if(!busy)exitPayment(id);}
     });
     on('[data-statement]',node=>{selectedPartner=node.dataset.statement;partnerExpanded=false;go('statement');});
@@ -662,6 +696,16 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme}){
         prepareFinance({retained_rate:rate,retained_cap:cap},'retained_terms');
       }],['إلغاء',closeSheet]]);
   }
+  function ownerExpenseAmend(item,kind){
+    if(busy||state.pending)return;
+    const origin=page;
+    run(async()=>{const fresh=await flow.load();const rows=await api.rows('expenses',project.id,'*',0,{id:'eq.'+item.id});if(rows.length!==1||rows[0].project_id!==project.id)throw Error('تعذر التحقق من المصروف');return {fresh,item:rows[0]};},value=>{
+      state=value.fresh;
+      if(kind==='description'?state.expense_description_online_bridge!==1:state.expense_amendment_bridge!==1)return showError('تعديل المصروف يحتاج تحديث خدمة المشروع');
+      openOwnerExpenseAmendment({item:value.item,projectId:project.id,accounts:state.profit?.summary?.accounts||[],kind,sheet,error:sheetError,
+        submit:values=>run(()=>flow.command('expense_amendment',values),()=>{closeSheet();say('تم حفظ تعديل المصروف');reload(origin);})});
+    });
+  }
   function partnerMovement(id){
     const kinds=['capital_increase','partner_loan','profit_withdrawal','capital_return','cash_borrowing','loan_repayment','cash_debt_repayment','loss_debt_repayment'];
     const label=k=>k==='cash_debt_repayment'?'تحصيل مبلغ أخذه كدين':k==='loss_debt_repayment'?'تحصيل دين خسارة':financeLabel(k);
@@ -700,7 +744,7 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme}){
   }
   function history(){
     frame('<section data-owner-history></section>','<button class="primary" data-goto>الرجوع للكاشير</button>');
-    void renderOwnerHistory({api,projectId:project.id,container:app.querySelector('[data-owner-history]'),owner:app,isCurrent:()=>alive()&&page==='history'&&!busy,onReturn:Number(state.return_bridge)===1?id=>saleReturn(id):undefined});
+    void renderOwnerHistory({api,projectId:project.id,container:app.querySelector('[data-owner-history]'),owner:app,onExpenseAmend:ownerExpenseAmend,expenseAmendment:state?.expense_amendment_bridge===1,descriptionAmendment:state?.expense_description_online_bridge===1,isCurrent:()=>alive()&&page==='history'&&!busy,onReturn:Number(state.return_bridge)===1?id=>saleReturn(id):undefined});
     on('[data-goto]',()=>go('cashier'));
   }
   // ---------- operating actions after the start (Android OpeningCollectionFlow.execute) ----------

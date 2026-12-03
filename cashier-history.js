@@ -23,7 +23,7 @@ export function cashierHistoryCard(kind,row){
   title:kind==='sales'?'مبيعة #'+text(row.sale_number):type,
   subtitle:kind==='sales'?(name||'زبون غير محدد')+(phone?'  •  '+phone:''):text(row.description)||'بدون وصف',
   account:kind==='expenses'?account:'',amount:kind==='expenses'?-Math.abs(value):value,
-  status:kind==='sales'?statusLabel:'',statusTone:kind==='sales'?statusTone:'',
+  status:kind==='sales'?statusLabel:row.cancelled_at?'ملغاة':'',statusTone:kind==='sales'?statusTone:row.cancelled_at?'closed':'',
   search:kind==='sales'?[row.sale_number,name,phone].map(text).join(' ').toLocaleLowerCase():[type,row.description,account].map(text).join(' ').toLocaleLowerCase()});
 }
 
