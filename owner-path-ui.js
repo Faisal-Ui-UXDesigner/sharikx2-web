@@ -41,6 +41,7 @@ import {openOwnerApprovals} from './owner-approval-ui.js';
 import {renderOwnerHistory} from './owner-operation-history-ui.js';
 import {openOwnerSaleReturn} from './owner-sale-return-ui.js';
 import {renderOwnerPurchase} from './owner-purchase-ui.js';
+import {ownerPurchaseSettlementSupported} from './owner-purchase.js';
 import {openOwnerSalePicker} from './owner-sale-picker-ui.js';
 import {productListContent} from './product-list-ui.js';
 import {renderOwnerSuppliers} from './owner-suppliers-ui.js';
@@ -626,6 +627,7 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme}){
   function purchase(){
     frame('<section class="owner-purchase" data-owner-purchase></section>','<div data-owner-purchase-actions></div>');
     renderOwnerPurchase({container:app.querySelector('[data-owner-purchase]'),actions:app.querySelector('[data-owner-purchase-actions]'),projectId:project.id,products:products(),suppliers:suppliers(),accounts:accounts(),draft:flow.draft('purchase'),
+      settlementSupported:ownerPurchaseSettlementSupported(state),
       saveDraft:value=>flow.draft('purchase',value),isCurrent:()=>alive()&&page==='purchase'&&!busy,
       onNewProduct:()=>newProduct(''),onNewSupplier:()=>newContact('supplier',id=>flow.draft('purchase',{...flow.draft('purchase'),supplier_id:id})),
       onSubmit:values=>post('purchase',values,'sale')});

@@ -11,7 +11,10 @@ try{
   window.show=mode=>renderInventory({api,projectId:'p',container:document.querySelector('#fixture'),isCurrent:()=>active,mode});await show('owner');
  });
  assert.equal(await page.locator('.inventory-card').count(),2);assert.equal(await page.locator('button button').count(),0);assert.equal(await page.locator('.inventory-card img').count(),0);
- assert.equal(await page.locator('.inventory-category-badge').innerText(),'تموين');assert.match(await page.locator('.inventory-card-description').first().innerText(),/الكمية: 2 علبة.*0.45/);
+ assert.equal(await page.locator('.inventory-category-badge').innerText(),'تموين');
+ const description=await page.locator('.inventory-card-description').first().innerText();
+ assert.match(description,/الكمية: 2 علبة/);
+ assert.match(description,/البيع: 0\.45/);
  assert.match(await page.locator('.inventory-card-notes').innerText(),/<svg>/);
  await page.locator('[data-pin-id=a]').focus();await page.keyboard.press('Enter');await page.waitForFunction(()=>writes===1);
  assert.equal(await page.locator('dialog').count(),0);assert.equal(await page.locator('[data-pin-id=a]').getAttribute('aria-pressed'),'true');

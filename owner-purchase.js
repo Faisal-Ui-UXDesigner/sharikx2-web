@@ -9,13 +9,25 @@ function scopedRows(rows,projectId,idOf=row=>row.id){
  return rows;
 }
 function amount(value){if(!['number','string'].includes(typeof value)||String(value).trim()===''||!Number.isFinite(Number(value)))throw invalid();return value;}
-/** money_state captures opening_balance and movement_net in one source snapshot. */
+/** Prefer the confirmed balance when the owner snapshot includes it. */
 export function ownerPurchaseAccounts(rows,projectId){
- return scopedRows(rows,projectId).map(row=>({...row,balance:decimalSum([amount(row.opening_balance),amount(row.movement_net)])}));
+ return scopedRows(rows,projectId).map(row=>({
+  ...row,
+  balance:row.balance==null?decimalSum([amount(row.opening_balance),amount(row.movement_net)]):Number(amount(row.balance))
+ }));
 }
-export function ownerPurchaseAmounts(draft){
+export function ownerPurchaseSettlementSupported(state){
+ const version=state?.fraction_settlement_bridge;
+ return (version===1||version==='1')&&Array.isArray(state.fraction_settlement_actions)&&state.fraction_settlement_actions.includes('purchase');
+}
+export function ownerPurchaseBreakdown(items,settlementSupported){
+ const gross=purchaseRoundedTotal(items.map(item=>({quantity:item.quantity_pieces,cost:item.unit_cost})));
+ const total=settlementSupported?Math.floor(gross):gross;
+ return {gross,total,discount:purchaseRemaining(gross,total)};
+}
+export function ownerPurchaseAmounts(draft,settlementSupported=false){
  if(Array.isArray(draft.items)){
-  const total=purchaseRoundedTotal(draft.items.map(item=>({quantity:item.quantity_pieces,cost:item.unit_cost}))),paid=decimalSum((draft.payments||[]).map(row=>row.amount));
+  const {total}=ownerPurchaseBreakdown(draft.items,settlementSupported),paid=decimalSum((draft.payments||[]).map(row=>row.amount));
   if(purchaseAmountExceeds(paid,total))throw Error('المبلغ المدفوع أكبر من قيمة الفاتورة');
   return {total,paid,debt:purchaseRemaining(total,paid)};
  }
@@ -35,40 +47,31 @@ export function ownerPurchaseLine(entry,products,projectId){
  return {product_id:row.product.id,quantity_pieces:quantity,unit_cost:cost,source_token:row.source_token};
 }
 /** Multiple distinct products use the existing items[] contract and request journal. */
-export function ownerPurchasePlan({draft,products,suppliers,accounts,projectId}){
+export function ownerPurchasePlan({draft,products,suppliers,accounts,projectId,settlementSupported=false}){
  scopedRows(products,projectId,row=>row.product?.id);scopedRows(suppliers,projectId);scopedRows(accounts,projectId);
- if(Array.isArray(draft.items)){
-  if(!draft.items.length)throw Error('أضف صنفًا واحدًا على الأقل');
-  const ids=new Set(),items=draft.items.map(item=>{
+ const savedItems=Array.isArray(draft.items)?draft.items:[ownerPurchaseLine(draft,products,projectId)];
+ if(!savedItems.length)throw Error('أضف صنفًا واحدًا على الأقل');
+ const ids=new Set(),items=savedItems.map(item=>{
    if(ids.has(item.product_id))throw Error('الصنف مضاف؛ عدّل كميته وسعره من الفاتورة');ids.add(item.product_id);
    const line=ownerPurchaseLine({product_id:item.product_id,quantity:item.quantity_pieces,unit_cost:item.unit_cost},products,projectId);
    if(item.source_token!==line.source_token)throw Error('تغيّر رصيد صنف في الفاتورة؛ راجعه قبل الحفظ');return {...line,source_token:item.source_token};
-  });
-  const seen=new Set(),payments=(draft.payments||[]).map(row=>{
+ });
+ const {gross}=ownerPurchaseBreakdown(items,settlementSupported);
+ if(!settlementSupported&&!Number.isInteger(gross))throw Error('تسوية الكسور تحتاج تحديث الخادم أولًا؛ لم يتم تسجيل الفاتورة');
+ const legacyPaid=Array.isArray(draft.items)?'0':number(draft.paid||'0',2,'1000000000000');
+ const paymentRows=Array.isArray(draft.items)?draft.payments||[]:Number(legacyPaid)>0?[{account_id:draft.account_id,amount:legacyPaid}]:[];
+ const seen=new Set(),payments=paymentRows.map(row=>{
    if(seen.has(row.account_id))throw Error('حساب الدفع مكرر');seen.add(row.account_id);
    const account=accounts.find(account=>account.id===row.account_id&&account.active!==false),paid=number(row.amount,2,'1000000000000');
    if(!account||Number(paid)<=0)throw Error('راجع حسابات الدفع');
+   if(!Number.isInteger(Number(paid)))throw Error('أدخل مبلغًا صحيحًا لكل حساب');
    if(Number(amount(account.balance))<0||purchaseAmountExceeds(paid,account.balance))throw Error('المبلغ المدفوع أكبر من الرصيد المتاح');
    return {account_id:row.account_id,amount:paid};
-  });
-  const amounts=ownerPurchaseAmounts({items,payments}),supplier=draft.supplier_id||'';
-  if(supplier&&!suppliers.some(row=>row.id===supplier&&row.active!==false))throw Error('اختر موردًا متاحًا');
-  if(amounts.debt>0&&!supplier)throw Error('اختر المورد لتسجيل الباقي عليه');
-  return {items,payments,supplier_id:supplier};
- }
- const row=products.find(item=>item.product.id===draft.product_id);
- if(!row||row.product.active===false||row.product.project_id!==undefined&&row.product.project_id!==projectId)throw Error('اختر صنفًا متاحًا');
- if(typeof row.source_token!=='string'||!row.source_token)throw invalid();
- const values=ownerPurchaseAmounts(draft),supplier=draft.supplier_id||'';
- if(supplier&&!suppliers.some(item=>item.id===supplier&&item.active!==false))throw Error('اختر موردًا متاحًا');
- if(values.debt>0&&!supplier)throw Error('اختر المورد لتسجيل الباقي عليه');
- const payments=[];
- if(Number(values.paid)>0){
-  const account=accounts.find(item=>item.id===draft.account_id&&item.active!==false);
-  if(!account)throw Error('اختر الحساب الذي دفعت منه');
-  const balance=amount(account.balance);
-  if(Number(balance)<0||purchaseAmountExceeds(values.paid,balance))throw Error('المبلغ المدفوع أكبر من الرصيد المتاح');
-  payments.push({account_id:account.id,amount:values.paid});
- }
- return {items:[{product_id:row.product.id,quantity_pieces:values.quantity,unit_cost:values.cost,source_token:row.source_token}],payments,supplier_id:supplier};
+ });
+ const amounts=ownerPurchaseAmounts({items,payments},settlementSupported),supplier=draft.supplier_id||'';
+ if(supplier&&!suppliers.some(row=>row.id===supplier&&row.active!==false))throw Error('اختر موردًا متاحًا');
+ if(amounts.debt>0&&!supplier)throw Error('اختر المورد لتسجيل الباقي عليه');
+ const values={items,payments,supplier_id:supplier};
+ // The owner RPC applies the settlement to inventory cost and records its audit.
+ return settlementSupported?{...values,fraction_settlement_version:1}:values;
 }

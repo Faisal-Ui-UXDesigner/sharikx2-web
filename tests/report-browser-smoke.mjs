@@ -10,6 +10,8 @@ const browser=await chromium.launch({headless:true,channel:'msedge'});
 const preview=await startPreviewServer({root:fileURLToPath(new URL('..',import.meta.url))});
 const context=await browser.newContext({viewport:{width:390,height:844},timezoneId:'Asia/Hebron',serviceWorkers:'block'});
 const page=await context.newPage(),errors=[],calls=[];
+const deviceId='web-v1-22222222-2222-4222-8222-222222222222';
+await page.addInitScript(id=>localStorage.setItem('sharikx2-device:v1:'+encodeURIComponent('https://fixture.invalid'),id),deviceId);
 page.on('pageerror',error=>errors.push(error.message));
 let active=true,slow=false,malformedDebt=false;
 let holdFinance=false,onFinanceStarted,releaseFinance;
@@ -27,7 +29,8 @@ await page.route('**/*',async route=>{
   calls.push(url.pathname+url.search);
   let data;
   if(url.pathname==='/auth/v1/signup')data={access_token:'fixture-token',refresh_token:'fixture-refresh',expires_in:3600};
-  else if(url.pathname.endsWith('/restore_sharikx2_owner_project_v2')||url.pathname.endsWith('/join_sharikx2_project_v1'))data={id:'11111111-1111-4111-8111-111111111111',name:'مشروع اختبار محلي',currency:'JOD',subscription_status:active?'active':'trial'};
+  else if(url.pathname.endsWith('/restore_sharikx2_owner_project_v2')||url.pathname.endsWith('/join_sharikx2_project_v1'))data={id:'11111111-1111-4111-8111-111111111111',name:'مشروع اختبار محلي',project_number:83733,currency:'JOD',subscription_status:active?'active':'trial'};
+  else if(url.pathname.endsWith('/sharikx2_project_accounting_mode_v1'))data={project_id:'11111111-1111-4111-8111-111111111111',accounting_version:1,enabled:false};
   else if(url.pathname==='/rest/v1/sharikx2_projects'){
     assert.equal(request.method(),'GET');assert.equal(url.searchParams.get('id'),'eq.11111111-1111-4111-8111-111111111111');
     assert.ok(['id,created_at','id,name,share_pin,subscription_status,subscription_expires_at,archived_at'].includes(url.searchParams.get('select')));
@@ -46,11 +49,10 @@ await page.route('**/*',async route=>{
   else if(['/rest/v1/sharikx2_supplier_payments','/rest/v1/sharikx2_supplier_credits'].includes(url.pathname))data=[];
   else if(url.pathname.endsWith('/get_sharikx2_financial_activity_v2'))data={sales:50,purchases:40,expenses:3,cash_in:50,cash_out:43,movements:[{account_id:'cash',account_name:'النقد',direction:'in',amount:50,movement_type:'sale',occurred_at:'2026-10-01T10:00:00Z'}]};
   else if(url.pathname.endsWith('/get_sharikx2_finance_state_v1')){
-    if(holdFinance){onFinanceStarted();await new Promise(resolve=>{releaseFinance=resolve;});}
     if(slow)await new Promise(resolve=>setTimeout(resolve,250));data=finance;
   }
   else if(url.pathname==='/rest/v1/sharikx2_sales'){
-    if(holdFinance){onFinanceStarted();await new Promise(resolve=>{releaseFinance=resolve;});}
+    if(holdFinance){holdFinance=false;onFinanceStarted();await new Promise(resolve=>{releaseFinance=resolve;});}
     if(slow)await new Promise(resolve=>setTimeout(resolve,250));
     const offset=Number(url.searchParams.get('offset'));
     data=[...Array.from({length:45},(_,i)=>({id:String(i),sale_number:i,status:'debt',created_at:'2026-10-01T12:00:00Z',debt_amount:1,total:i===0?32:2,cost_total:1,customer_id:'debtor',payment_account_id:null,returns:[]})),
@@ -61,13 +63,14 @@ await page.route('**/*',async route=>{
     {id:'expense',category:'operating_expense',amount:7,occurred_at:'2026-10-01T10:00:00Z',created_at:'2026-10-01T10:00:00Z',description:'<img src=x onerror=alert(1)>'},
     {id:'wage',category:'daily_wage',amount:10,occurred_at:'2026-10-01T10:00:00Z',created_at:'2026-10-01T10:00:00Z'},
     {id:'rent',category:'operating_expense',amount:50,occurred_at:'2026-10-02T10:00:00Z',created_at:'2026-10-02T10:00:00Z'}];
-  else if(url.pathname==='/rest/v1/sharikx2_device_control')data=[];
+  else if(url.pathname==='/rest/v1/sharikx2_device_control')data=[{project_id:'11111111-1111-4111-8111-111111111111',active_device_id:deviceId,active_device_name:'متصفح الاختبار',generation:1,last_seen_at:'2026-10-14T14:08:00Z',requested_device_id:null,requested_device_name:null,requested_at:null}];
   else throw new Error(`Unexpected synthetic request ${url.pathname}`);
   await route.fulfill({contentType:'application/json',body:JSON.stringify(data)});
 });
 try{
   await page.goto(preview.origin);
-  await page.getByRole('button',{name:'الدخول إلى مشروع قائم',exact:true}).click();
+  await page.locator('[data-login]').click();
+  await page.locator('[data-phone-country]').selectOption('PS');
   await page.locator('input[name=phone]').fill('0590000000');
   await page.locator('input[name=password]').fill('1234');
   await page.getByRole('button',{name:'دخول',exact:true}).click();
@@ -138,8 +141,10 @@ try{
   await page.locator('[data-person="debtor"]').waitFor();
   // Reload as a free viewer. The range tab remains gated and returns remain owner-only.
   active=false;
+  await page.locator('[data-debt-back]').click();
+  await page.locator('[data-menu]').click();await page.locator('[data-logout]').click();
   await page.reload();
-  await page.getByRole('button',{name:'المشاهدة برقم المشاركة',exact:true}).click();
+  await page.locator('[data-viewer]').click();
   await page.locator('input[name=pin]').fill('1234');
   await page.getByRole('button',{name:'دخول',exact:true}).click();
   await page.locator('[data-page=reports]').click();
@@ -173,10 +178,10 @@ try{
   // Hold a real browser request until after logout, then release its stale response.
   const started=new Promise(resolve=>{onFinanceStarted=resolve;});holdFinance=true;
   await page.locator('[data-start]').fill('2026-10-04');await started;
-  await page.locator('[data-menu]').click();await page.locator('[data-logout]').click();
+  await page.locator('[data-page=cashier]').click();await page.locator('[data-menu]').click();await page.locator('[data-logout]').click();
   const completed=page.waitForResponse(response=>new URL(response.url()).pathname==='/rest/v1/sharikx2_sales');
-  holdFinance=false;releaseFinance();await completed;
-  await page.getByRole('button',{name:'الدخول إلى مشروع قائم',exact:true}).waitFor();
+  releaseFinance();await completed;
+  await page.locator('[data-login]').waitFor();
   assert.equal(await page.locator('.report-net').count(),0);
   assert.equal(await page.evaluate(()=>Object.keys(sessionStorage).some(key=>key.startsWith('sharikx2-auth:'))),false);
   assert.equal(errors.length,0,errors.join('; '));

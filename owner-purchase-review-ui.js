@@ -1,9 +1,17 @@
 import {escape,money} from './ui.js';
-export function openOwnerPurchaseDebt({owner,values,amounts,supplierName,isCurrent,onConfirm,onClose}){
+export function openOwnerPurchaseReview({owner,values,amounts,supplierName,isCurrent,onConfirm,onClose}){
  if(!owner.isConnected||!isCurrent()||document.querySelector('.owner-purchase-debt'))return;
  const captured=structuredClone(values),dialog=document.createElement('dialog');dialog.className='owner-purchase-debt';
- dialog.setAttribute('aria-label','تسجيل الباقي دينًا للمورد؟');
- dialog.innerHTML=`<h2>تسجيل الباقي دينًا للمورد؟</h2><p>${escape(supplierName)}</p><div class="panel"><p>إجمالي الفاتورة: <b>${escape(money(amounts.total,2))}</b></p><p>المدفوع الآن: <b>${escape(money(amounts.paid,2))}</b></p><p>المتبقي قبل أي رصيد دائن: <b>${escape(money(amounts.debt,2))}</b></p></div><p>هل توافق على تسجيل الباقي دينًا للمورد؟</p><button type="button" class="primary" data-confirm-owner-debt>نعم، سجّل الدين واعتمد الفاتورة</button><button type="button" class="outline" data-back-owner-debt>رجوع للتعديل</button>`;
+ const hasDebt=amounts.debt>0,title=hasDebt?'تسجيل الباقي دينًا للمورد؟':'مراجعة تسوية فاتورة الشراء';
+ const row=(label,value)=>`<p>${label}: <b>${escape(money(value,2))}</b></p>`;
+ dialog.setAttribute('aria-label',title);
+ dialog.innerHTML=`<h2>${title}</h2>${supplierName?`<p>${escape(supplierName)}</p>`:''}
+ <div class="panel">${row('إجمالي الفاتورة',amounts.gross)}
+ ${amounts.discount>0?row('تسوية الكسور من تكلفة البضاعة',amounts.discount)+row('صافي الفاتورة',amounts.total):''}
+ ${row('المدفوع الآن',amounts.paid)}${hasDebt?row('المتبقي قبل أي رصيد دائن',amounts.debt):''}</div>
+ ${hasDebt?'<p>هل توافق على تسجيل الباقي دينًا للمورد؟</p>':''}
+ <button type="button" class="primary" data-confirm-owner-debt>${hasDebt?'نعم، سجّل الدين واعتمد الفاتورة':'اعتماد الفاتورة'}</button>
+ <button type="button" class="outline" data-back-owner-debt>رجوع للتعديل</button>`;
  let ended=false;const current=()=>!ended&&owner.isConnected&&dialog.isConnected&&isCurrent();
  const finish=(confirm=false)=>{if(ended)return;const valid=current();ended=true;observer.disconnect();dialog.remove();onClose?.();if(confirm&&valid)onConfirm(captured);};
  const observer=new MutationObserver(()=>{if(!current())finish();});

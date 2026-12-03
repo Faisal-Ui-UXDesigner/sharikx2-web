@@ -13,6 +13,7 @@ try{
  await page.evaluate(async fixture=>{
   const {openSupplierAccount}=await import('/supplier-account-ui.js'),{createThemeController}=await import('/theme.js'),ui=await import('/ui.js');
   window.fixture=fixture;window.original=JSON.stringify(fixture);window.reads=0;window.collected=[];window.current=true;window.theme=createThemeController({document,storage:null});window.setCurrency=ui.setCurrency;
+  theme.set('dark');
   const api={supplierHistory:async()=>{reads++;return structuredClone(window.fixture);}};
   window.show=options=>openSupplierAccount({api,container:document.querySelector('#fixture'),projectId:'pr',person:{id:'s',name:'اسم قديم',calculated_debt:999},mode:'owner',storage:sessionStorage,isCurrent:()=>current,onCollect:row=>collected.push(row),...options});await show();
  },supplierHistoryFixture());
@@ -23,7 +24,7 @@ try{
  assert.equal(await parent().locator('.supplier-account-credit').evaluate(node=>node.closest('.supplier-account-summary')!==null),true);
  assert.equal(await parent().getByRole('button',{name:'تعديل المورد',exact:true}).locator('svg').count(),1);
  assert.match(await parent().locator('[data-supplier-movement=payment]').first().innerText(),/−0\.5 ₪/);
- await invoice().locator('[data-invoice-details]').click();const detail=page.locator('.supplier-invoice-details');assert.equal(await detail.locator('.supplier-invoice-remaining').innerText(),'المتبقي الحالي: 4 ₪');assert.equal(await detail.locator('.supplier-invoice-remaining').evaluate(node=>getComputedStyle(node).color),'rgb(255, 107, 120)');assert.equal(await page.evaluate(()=>reads),1);await page.keyboard.press('Escape');await page.waitForFunction(()=>!document.querySelector('[data-supplier-back]').disabled);
+ await invoice().locator('[data-invoice-details]').click();const detail=page.locator('.supplier-invoice-details');assert.equal(await detail.locator('.supplier-invoice-remaining').innerText(),'المتبقي الحالي: 4 ₪');assert.equal(await detail.locator('.supplier-invoice-remaining').evaluate(node=>getComputedStyle(node).color),'rgb(255, 138, 128)');assert.equal(await page.evaluate(()=>reads),1);await page.keyboard.press('Escape');await page.waitForFunction(()=>!document.querySelector('[data-supplier-back]').disabled);
  await page.evaluate(()=>theme.set('light'));assert.equal(await invoice().locator('.warning-text').evaluate(node=>getComputedStyle(node).color),'rgb(155, 88, 10)');await page.evaluate(()=>theme.set('dark'));
  await back().click();
  // Long identity/source labels remain available but use the native one/two-line visual limits.

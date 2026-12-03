@@ -54,13 +54,13 @@ try{
     window.installHost=new EventTarget();installHost.navigator={userAgent:'iPhone',standalone:false};installHost.matchMedia=()=>({matches:false});
     window.releaseInstall=bindPwaInstall({root:document.querySelector('#install-action'),host:installHost});
    });
-   await page.locator('#install-action button').click();assert.match(await page.locator('dialog').innerText(),/الشاشة الرئيسية/);
+   await page.locator('#install-action button').press('Enter');assert.match(await page.locator('dialog').innerText(),/الشاشة الرئيسية/);
    await page.keyboard.press('Escape');await page.locator('dialog').waitFor({state:'detached'});
    await page.evaluate(()=>document.querySelector('#notice').textContent='رسالة عملية');assert.equal(await page.locator('#install-action button').count(),1);
    await page.evaluate(()=>{
     window.prompts=0;const event=new Event('beforeinstallprompt',{cancelable:true});event.prompt=async()=>{window.prompts++;};event.userChoice=Promise.resolve({outcome:'dismissed'});installHost.dispatchEvent(event);
    });
-   await page.locator('#install-action button').click();await page.waitForFunction(()=>prompts===1);
+   await page.locator('#install-action button').press('Enter');await page.waitForFunction(()=>prompts===1);
    await page.evaluate(()=>installHost.dispatchEvent(new Event('appinstalled')));assert.equal(await page.locator('#install-action button').count(),0);
    await page.evaluate(async()=>{
     releaseInstall();installHost.navigator.standalone=true;window.releaseInstall2=null;
@@ -73,8 +73,8 @@ try{
     await page.setViewportSize(viewport);await page.evaluate(async()=>{
      const {bindPwaInstall}=await import('/pwa-install.js');releaseInstall2?.();installHost.navigator.standalone=false;releaseInstall2=bindPwaInstall({root:document.querySelector('#install-action'),host:installHost});
     });
-    await page.locator('#install-action button').click();assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
-    await page.locator('[data-close-install]').click();await page.locator('dialog').waitFor({state:'detached'});
+    await page.locator('#install-action button').press('Enter');assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+    await page.locator('[data-close-install]').press('Enter');await page.locator('dialog').waitFor({state:'detached'});
    }
    assert.deepEqual(errors,[]);await context.close();
    // Load the real entry point, not only a component fixture. Requests remain
@@ -96,7 +96,7 @@ try{
       document.querySelector('meta[name="theme-color"]').content
      ]),expected);
      assert.equal(await entry.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
-     if(viewport.width===390)await entry.screenshot({path:fileURLToPath(new URL(`screenshots/iphone-foundation-${engine}-${theme}.png`,import.meta.url)),fullPage:true});
+     if(viewport.width===390)await entry.screenshot({timeout:30000,animations:'disabled',path:fileURLToPath(new URL(`screenshots/iphone-foundation-${engine}-${theme}.png`,import.meta.url)),fullPage:true});
     }
    }
    assert.deepEqual(entryErrors,[]);await entry.close();

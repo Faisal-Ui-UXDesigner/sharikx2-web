@@ -39,7 +39,7 @@ try{
    for(const theme of ['dark','light']){
     await page.evaluate(async theme=>{const {createThemeController}=await import('/theme.js');createThemeController({document}).set(theme);},theme);
     for(const width of [320,390,1440]){await page.setViewportSize({width,height:844});assert.equal(await page.locator('.receipt-dialog').evaluate(node=>node.scrollWidth>node.clientWidth),false);}
-    await page.setViewportSize({width:390,height:844});await page.screenshot({path:fileURLToPath(new URL(`screenshots/receipts/${engine}-${theme}.png`,import.meta.url))});
+    await page.setViewportSize({width:390,height:844});await page.screenshot({timeout:30000,animations:'disabled',path:fileURLToPath(new URL(`screenshots/receipts/${engine}-${theme}.png`,import.meta.url))});
    }
    await page.locator('[data-receipt-close]').click();await page.waitForFunction(()=>revoked.length===created.length);
    // Sharing is invoked from the actual click, with a File, never a token/path URL.
