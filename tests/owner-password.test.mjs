@@ -29,3 +29,18 @@ test('real central password write gate retains device and session protections wi
  api.assertDeviceWrite=async()=>{throw Object.assign(Error('Device blocked'),{notDispatched:true});};await assert.rejects(api.changeOwnerPassword(projectId,'0012','0034','0034'));assert.equal(calls,1);
  api.assertDeviceWrite=async()=>{};api.fetch=async()=>{api.clearSession();return {status:'changed'};};await assert.rejects(api.changeOwnerPassword(projectId,'0012','0034','0034'),/SESSION_CLOSED/);
 });
+
+test('owner path password supplies its device scope without global session changes',async()=>{
+ const api=new Api({}),ownerPathDevice={mode:'owner',projectId};
+ let calls=0;
+ api.request=async(path,options,context)=>{
+  assert.equal(context,ownerPathDevice);
+  assert.equal(JSON.parse(options.body).p_project_id,projectId);
+  calls++;
+  return {status:'changed'};
+ };
+ await api.changeOwnerPassword(projectId,'0012','0034','0034',ownerPathDevice);
+ api.setDeviceContext({projectId,mode:'viewer'});
+ await assert.rejects(api.changeOwnerPassword(projectId,'0012','0034','0034',ownerPathDevice));
+ assert.equal(calls,1);
+});

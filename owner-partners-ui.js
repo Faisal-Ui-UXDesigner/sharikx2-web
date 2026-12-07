@@ -4,6 +4,7 @@ import {escape,money} from './ui.js';
 import {decimalSum} from './decimal-sum.js';
 import {auditTimestamp} from './date-display.js';
 import {ownerApprovalAvailability} from './owner-approval-availability.js';
+import {approvedWithdrawal,exitBalance} from './owner-partner-movements.js';
 
 const amount=value=>!['string','number'].includes(typeof value)||String(value).trim()===''||!Number.isFinite(Number(value))?'غير محسوب':escape(money(value,2));
 const button=(label,attribute)=>`<button type="button" class="outline" ${attribute}>${label}</button>`;
@@ -12,25 +13,34 @@ const nameOf=(state,id)=>(state.profit?.partners||[]).find(person=>person.id===i
  (state.partners||[]).find(person=>person.id===id)?.name||'شريك';
 const titleOf=kind=>({partner_movement_amendment:'تصحيح حركة شريك',partner_entry:'دخول شريك',shares:'تغيير نسب الشركاء',retained_terms:'تغيير حصة المحل والسقف',exit:'خروج شريك',exit_payment:'دفعة من رصيد شريك خرج',approve:'اعتماد حسابات فترة',capital_increase:'زيادة رأس مال',partner_loan:'ذمة للشريك على المحل',cash_borrowing:'ذمة على الشريك للمحل',profit_withdrawal:'سحب أرباح',capital_return:'رد رأس مال',loan_repayment:'سداد قرض شريك',debt_repayment:'تحصيل ذمة شريك'}[kind]||'حركة شريك');
 const filterOf=kind=>({partner_entry:'entries',shares:'shares',retained_terms:'retained',exit:'exits',exit_payment:'exits',approve:'approvals'}[kind]||'balances');
+const personalFilter={
+ capital_increase:'capital',capital_return:'capital',partner_entry:'capital',profit_withdrawal:'profits',
+ partner_loan:'loans',loan_repayment:'loans',cash_borrowing:'loans',debt_repayment:'loans',
+ exit:'settlements',exit_payment:'settlements',opening_correction:'settlements',partner_movement_amendment:'settlements'
+};
+const searchText=value=>String(value??'').normalize('NFKC').replace(/[٠-٩]/g,digit=>String(digit.charCodeAt(0)-1632)).replace(/[\u064B-\u065F\u0640]/g,'').replace(/[أإآ]/g,'ا').trim().toLowerCase();
 
-export function ownerPartnersMarkup(state,partnerId=null,expanded=false){
- const people=state.profit?.partners||[];
- const bridge=state.finance_bridge===1&&state.opening_locked;
+export function ownerPartnersMarkup(state,partnerId=null,expanded=false,entryDraft={}){
+ const people=(state.profit?.partners||[]).filter(person=>!person.exited);
+ const bridge=state.finance_bridge===1&&state.opening_locked&&!state.local_only;
  let body=partnerId?'':'<p class="op-warn small owner-partner-note">ربح الفترة تقديري حتى الاعتماد. سحب الربح يكون من الرصيد المعتمد فقط.</p>';
+ if(!partnerId&&bridge&&entryDraft.review_ready)body+=`<section class="op-card"><b>مسودة دخول ${escape(entryDraft.name)}</b>${button('متابعة مراجعة الدخول','data-resume-partner')}</section>`;
  if(state.profit?.allocation_complete!==true)body+='<p class="op-warn small">توجد عمليات قبل تحديد نسب الشركاء أو تحتاج توزيعاً. لا نوزّعها بالنسب الحالية تلقائياً.</p>';
  if(!partnerId&&people.length)body+='<section class="owner-partner-cards" aria-label="حسابات الشركاء">';
  for(const partner of people){
   if(partnerId&&partner.id!==partnerId)continue;
-  if(partnerId)body+=`<h2>حساب ${escape(partner.name)}</h2><small class="muted">ربح <bdi>${escape(partner.share)}%</bdi></small>`;
-  body+=`<article class="op-card owner-partner-card">${partnerId?'':`<div class="op-row"><h2>${escape(partner.name)}</h2><span class="op-pill">ربح <bdi>${escape(partner.share)}%</bdi></span></div>`}<small class="muted">حسابه اليوم</small><strong class="partner-account-total">${partner.total==null?'بانتظار اكتمال المراجعة':amount(partner.total)}</strong>`;
+  body+=`<article class="op-card owner-partner-card"><div class="op-row"><h2>${partnerId?'حساب ':''}${escape(partner.name)}</h2><span class="op-pill">ربح <bdi>${escape(partner.share)}%</bdi></span></div><small class="muted">${partnerId?'صافي حساب الشريك':'حسابه اليوم'}</small><strong class="partner-account-total">${partner.total==null?'بانتظار اكتمال المراجعة':amount(partner.total)}</strong>`;
   if(partnerId){
-   for(const [label,key,hint] of [
-    ['رأس المال','capital'],['أرباح معتمدة متاحة للسحب','prior_profit'],['ربح الفترة الحالية','period_profit','تقديري حتى الاعتماد'],
-    ['حصته من المتروك','retained_share'],['دين خسارة عليه للمحل','debt'],['قرض له على المحل','loan_payable'],
-    ['مبلغ أخذه كدين','cash_debt'],['ربح محجوز غير متاح للسحب','reserved_profit']
-   ]){if(!['capital','prior_profit','period_profit'].includes(key)&&!showPartnerBalance(partner,key,expanded))continue;body+=row(label,amount(partner[key]),key==='debt'&&Number(partner[key])>0?'negative':key==='period_profit'&&Number(partner[key])>0?'positive':'',hint);}
+   const optional=(label,key,tone='')=>showPartnerBalance(partner,key,expanded)?row(label,amount(partner[key]),Number(partner[key])>0?tone:''):'';
+   const debts=optional('دين خسارة عليه للمحل','debt','negative')+optional('قرض له على المحل','loan_payable')+optional('مبلغ أخذه كدين','cash_debt','negative');
+   body+=`</article><section class="op-card partner-balance-section"><h2>رأس المال</h2>${row('رأس المال المسجّل',amount(partner.capital))}</section>
+    <section class="op-card partner-balance-section"><h2>الأرباح</h2><div class="partner-withdrawable">${row('أرباح معتمدة متاحة للسحب',partner.prior_profit==null?'غير محسوب':amount(approvedWithdrawal(partner)),'positive')}
+    ${bridge&&approvedWithdrawal(partner)>0?button('سحب ربح معتمد','data-partner-withdraw'):''}</div>
+    ${row('ربح الفترة الحالية',amount(partner.period_profit),Number(partner.period_profit)<0?'negative':'positive','تقديري حتى الاعتماد')}
+    ${optional('حصته من رصيد المحل المحتجز','retained_share')}${optional('ربح محجوز غير متاح للسحب','reserved_profit')}</section>
+    ${debts?`<section class="op-card partner-balance-section"><h2>القروض والديون</h2>${debts}${bridge&&Number(partner.debt)>0?button('تفاصيل دين الخسارة','data-partner-loss'):''}</section>`:''}`;
    if(['retained_share','debt','loan_payable','cash_debt','reserved_profit'].some(key=>!showPartnerBalance(partner,key)))body+=button(expanded?'إخفاء الأرصدة الصفرية':'عرض جميع الأرصدة','data-expand-partner');
-   body+='<p class="muted small">ربح الفترة تقديري حتى الاعتماد. الأرباح المحجوزة وحصة المحل ليستا رصيدًا نقديًا مستقلًا للسحب.</p>';
+   continue;
   }else{
    const debt=decimalSum([partner.debt??'0',partner.cash_debt??'0']);
    if(debt>0)body+=row('دين عليه للمحل',amount(debt),'negative');
@@ -38,7 +48,11 @@ export function ownerPartnersMarkup(state,partnerId=null,expanded=false){
   }
   body+='</article>';
  }
- if(partnerId)return body+(bridge?button('مراجعة خروج الشريك',`data-exit="${escape(partnerId)}"`):'')+'<section data-partner-history></section><button class="primary" data-backp>الرجوع للشركاء</button>';
+ if(partnerId){
+  const exit=state.profit?.exit_balances?.find(item=>item.partner_id===partnerId);
+  if(exit&&!people.some(person=>person.id===partnerId))body+=exitMarkup(state,exit,bridge);
+  return body+(bridge&&people.length>1&&people.some(person=>person.id===partnerId)?button('مراجعة خروج الشريك',`data-exit="${escape(partnerId)}"`):'')+'<section data-partner-history></section><button class="primary" data-backp>الرجوع للشركاء</button>';
+ }
  if(people.length)body+='</section>';
  if(people.length&&people.every(person=>person.total!=null)){
   const total=decimalSum(people.map(person=>person.total));
@@ -55,18 +69,33 @@ export function ownerPartnersMarkup(state,partnerId=null,expanded=false){
  return body;
 }
 
-export function renderOwnerPartnerHistory(container,state,{partnerId=null,filter='all',onFilter,onExitPayment,onAmend}={}){
- const filters=[['all','الكل'],['entries','دخول شريك'],['shares','نسب الشركاء'],['retained','حصة المحل'],['balances','الذمم والحركات'],['exits','خروج الشركاء'],['approvals','الاعتمادات']];
- container.innerHTML=`<h2>سجل الشركاء</h2><p class="muted small">الحركات والاتفاقات محفوظة بالتاريخ ولا تغيّر السجلات السابقة.</p><div class="op-chips scroll">${filters.map(([id,title])=>`<button type="button" class="op-chip ${id===filter?'on':''}" data-partner-filter="${id}" aria-pressed="${id===filter}">${title}</button>`).join('')}</div><div data-partner-events></div>`;
+function exitMarkup(state,exit,canPay,link=false){
+ const remaining=exitBalance(exit),id=escape(exit.partner_id);
+ return `<article class="op-card partner-exit-card"><h3>${escape(nameOf(state,exit.partner_id))}</h3>
+ ${row('استحقاق الخروج',amount(exit.entitlement))}${row('المدفوع',amount(exit.paid))}
+ ${row(remaining===null?'الرصيد المتبقي':remaining<0?'المتبقي للمحل على الشريك':remaining>0?'المتبقي للشريك على المحل':'تمت التسوية',remaining===null?'غير محسوب':amount(Math.abs(remaining)))}
+ ${link?button('حساب الشريك السابق',`data-exited-statement="${id}"`):''}
+ ${remaining&&canPay?button(remaining<0?'تسجيل تحصيل من الشريك':'تسجيل دفعة للشريك',`data-exit-pay="${id}"`):''}</article>`;
+}
+
+export function renderOwnerPartnerHistory(container,state,{partnerId=null,filter='all',onFilter,onExitPayment,onExitedStatement,onAmend}={}){
+ const filters=partnerId?[['all','الكل'],['capital','رأس المال'],['profits','الأرباح'],['loans','القروض والديون'],['settlements','التسويات']]:
+  [['all','الكل'],['entries','دخول شريك'],['shares','نسب الشركاء'],['retained','حصة المحل'],['balances','الذمم والحركات'],['exits','خروج الشركاء'],['approvals','الاعتمادات']];
+ const events=(state.finance_events||[]).filter(event=>partnerEventMatches(event,partnerId));
+ if(partnerId&&!events.length){container.innerHTML='<h2>سجل الشريك</h2><p class="muted">لم تُسجّل حركات لهذا الشريك بعد.</p>';return;}
+ container.innerHTML=`<h2>${partnerId?'سجل الشريك':'سجل الشركاء'}</h2>${partnerId?'<input type="search" data-partner-event-search placeholder="ابحث بنوع الحركة أو المبلغ أو التاريخ" aria-label="ابحث بنوع الحركة أو المبلغ أو التاريخ">':''}<div class="op-chips scroll">${filters.map(([id,title])=>`<button type="button" class="op-chip ${id===filter?'on':''}" data-partner-filter="${id}" aria-pressed="${id===filter}">${title}</button>`).join('')}</div><div data-partner-events></div>`;
  const results=container.querySelector('[data-partner-events]');
+ const search=container.querySelector('[data-partner-event-search]');
  function draw(value){
   const cards=[];
+  const query=searchText(search?.value);
   if(!partnerId&&(value==='all'||value==='exits'))for(const exit of state.profit?.exit_balances||[]){
-   cards.push(`<article class="op-card"><small class="muted">رصيد شريك خرج</small><b>${escape(nameOf(state,exit.partner_id))}</b><strong class="op-big">${amount(decimalSum([exit.entitlement,-Number(exit.paid)]))}</strong>${button('تسجيل دفعة فعلية',`data-exit-pay="${escape(exit.partner_id)}"`)}</article>`);
+   cards.push(exitMarkup(state,exit,state.finance_bridge===1&&state.opening_locked&&!state.local_only,true));
   }
-  for(const event of state.finance_events||[]){
-   if(!partnerEventMatches(event,partnerId)||value!=='all'&&filterOf(event.kind)!==value)continue;
+  for(const event of events){
+   if(value!=='all'&&(partnerId?personalFilter[event.kind]:filterOf(event.kind))!==value)continue;
    const values=event.snapshot?.review?.values;
+   if(query&&!searchText([titleOf(event.kind),event.occurred_at,auditTimestamp(event.occurred_at),event.latest_amendment?.new_amount??values?.amount].join(' ')).includes(query))continue;
    cards.push(`<article class="op-card"><b>${titleOf(event.kind)}</b>${event.partner_id?`<span>${escape(nameOf(state,event.partner_id))}</span>`:''}<small class="muted">${escape(auditTimestamp(event.occurred_at))}</small>
     ${event.kind==='partner_entry'&&values?`<p>${values.entry_mode==='shop_contribution'?'ضخ مال للمحل':'شراء حصة بدفع شخصي خارج حسابات المحل'}</p>${(event.snapshot?.review?.plan?.partners||[]).filter(person=>!partnerId||person.id===partnerId).map(person=>`<p>${escape(person.name)} · رأس المال <bdi>${amount(person.capital_before)} ← ${amount(person.capital_after)}</bdi></p>`).join('')}`:''}
     ${values?.amount!=null?`<strong>${amount(event.latest_amendment?.new_amount??values.amount)}</strong>`:''}${event.latest_amendment?`<p class="muted small">تصحيح محفوظ · ${escape(event.latest_amendment.reason||'')}</p>`:''}${partnerId&&state.partner_movement_amendment_bridge===1&&partnerMovementAmendable(event)?button('تصحيح أو إلغاء الحركة',`data-partner-amend="${escape(event.request_id)}"`):''}
@@ -77,10 +106,13 @@ export function renderOwnerPartnerHistory(container,state,{partnerId=null,filter
   results.innerHTML=cards.join('')||'<p class="muted">لا توجد حركات ضمن هذا التصنيف بعد.</p>';
  }
  draw(filter);
+ if(search)search.oninput=()=>draw(filter);
  container.addEventListener('click',event=>{
   const amend=event.target.closest('[data-partner-amend]');if(amend){const source=(state.finance_events||[]).find(row=>row.request_id===amend.dataset.partnerAmend);if(source)onAmend?.(source);return;}
   const exit=event.target.closest('[data-exit-pay]');
   if(exit){onExitPayment?.(exit.dataset.exitPay);return;}
+  const statement=event.target.closest('[data-exited-statement]');
+  if(statement){onExitedStatement?.(statement.dataset.exitedStatement);return;}
   const button=event.target.closest('[data-partner-filter]');
   if(!button||button.dataset.partnerFilter===filter)return;
   filter=button.dataset.partnerFilter;

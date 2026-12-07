@@ -36,7 +36,9 @@ try{
    await page.locator('[data-account-rename]').first().click();await page.locator('[name=accountName]').fill('كاش جديد');await page.locator('.owner-account-manager form').evaluate(form=>{form.requestSubmit();form.requestSubmit();});
    await page.locator('[data-account-statement]').filter({hasText:'كاش جديد'}).waitFor();assert.equal(await page.evaluate(()=>mutations.length),1);assert.equal(await page.evaluate(()=>rows[0].opening_balance),'12.34');
    await page.locator('[data-owner-manage-accounts]').click();await page.locator('[data-account-transfer]').first().click();await page.locator('[name=amount]').fill('1000');await page.locator('.owner-account-manager [type=submit]').click();await page.locator('.owner-account-manager [role=alert]').filter({hasText:'غير كاف'}).waitFor();assert.equal(await page.evaluate(()=>mutations.length),1);
-   await page.locator('[name=amount]').fill('١٢.٣٤');await page.evaluate(()=>{lose=true;});await page.locator('.owner-account-manager [type=submit]').click();await page.locator('[data-pending-transfer]').waitFor();
+   await page.locator('[name=amount]').fill('١٢.٣٤');await page.evaluate(()=>{lose=true;});await page.locator('.owner-account-manager [type=submit]').click();
+   await page.locator('[data-transfer-review]').waitFor();assert.equal(await page.evaluate(()=>applied),0);
+   await page.locator('[data-confirm-transfer]').click();await page.locator('[data-pending-transfer]').waitFor();
    assert.equal(await page.locator('[name=amount]').isDisabled(),true);assert.equal(await page.evaluate(()=>applied),1);
    await page.locator('[data-account-close]').click();await page.locator('[data-owner-manage-accounts]').click();await page.locator('[data-pending-transfer]').waitFor();await page.locator('.owner-account-manager [type=submit]').click();
    await page.waitForFunction(()=>!document.querySelector('.owner-account-manager'));assert.equal(await page.evaluate(()=>applied),1);

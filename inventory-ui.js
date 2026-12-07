@@ -17,14 +17,13 @@ import {icon} from './icons.js';
 import {escape,money} from './ui.js';
 import {listSkeleton} from './primary-page-ui.js';
 import {ownerInventoryPreferences} from './owner-inventory-preferences.js';
-import {openBarcodeScanner} from './barcode-scanner.js';
 const activeRenders=new WeakMap();
 
 const formatQuantity=new Intl.NumberFormat('ar-u-nu-latn',{maximumFractionDigits:3});
 function inventoryTableMarkup(rows,aliases,owner){
  const label=row=>aliases[row.category]||row.category||'بدون تصنيف';
  return `<table class="inventory-product-table"><colgroup><col class="inventory-name"><col class="inventory-category"><col class="inventory-quantity"><col class="inventory-price">${owner?'<col class="inventory-edit">':''}</colgroup><thead><tr><th scope="col">الاسم</th><th scope="col">التصنيف</th><th scope="col">الكمية</th><th scope="col">سعر البيع</th>${owner?'<th scope="col" aria-label="تعديل"></th>':''}</tr></thead>
- <tbody>${rows.map(row=>`<tr><th scope="row"><button type="button" data-product-id="${escape(row.id)}" title="${escape(row.name)}">${escape(row.name)}</button></th><td title="${escape(label(row))}">${escape(label(row))}</td><td><bdi>${escape(formatQuantity.format(row.quantity))} ${escape(row.displayUnit)}</bdi></td><td><bdi>${escape(money(row.saleUnitPrice,4))}</bdi></td>${owner?`<td><button type="button" data-edit-product="${escape(row.id)}" aria-label="تعديل ${escape(row.name)}">${icon('edit',18)}</button></td>`:''}</tr>`).join('')}</tbody></table>`;
+ <tbody>${rows.map(row=>`<tr data-inventory-row="${escape(row.id)}"><th scope="row"><button type="button" data-product-id="${escape(row.id)}" title="${escape(row.name)}">${escape(row.name)}</button></th><td title="${escape(label(row))}">${escape(label(row))}</td><td><bdi>${escape(formatQuantity.format(row.quantity))} ${escape(row.displayUnit)}</bdi></td><td><bdi>${escape(money(row.saleUnitPrice,4))}</bdi></td>${owner?`<td><button type="button" data-edit-product="${escape(row.id)}" aria-label="تعديل ${escape(row.name)}">${icon('edit',18)}</button></td>`:''}</tr>`).join('')}</tbody></table>`;
 }
 
 function inventoryActions(container,{onAdd,onSettings}){
@@ -38,7 +37,7 @@ function chooseEntry(container,onSelect){
  const dialog=container.ownerDocument.createElement('dialog');
  dialog.dataset.inventoryEntryChoice='';
  dialog.setAttribute('aria-label','إضافة صنف');
- dialog.innerHTML=`<h2>إضافة صنف</h2><div class="actions"><button type="button" data-entry="manual">إضافة يدوياً</button><button type="button" data-entry="scan">مسح باركود</button></div><button type="button" data-close>إلغاء</button>`;
+ dialog.innerHTML=`<h2>إضافة صنف</h2><div class="actions"><button type="button" data-entry="scan" class="primary">${icon('scan',22)} مسح باركود</button><button type="button" data-entry="manual" class="outline">${icon('plus',22)} إضافة يدوياً</button></div><button type="button" data-close class="outline">إلغاء</button>`;
  container.append(dialog);
  dialog.addEventListener('close',()=>dialog.remove());
  dialog.querySelector('[data-close]').onclick=()=>dialog.close();
@@ -84,7 +83,7 @@ export async function renderInventory(options){
  await show(compact?'current':view.getState().tab);
 }
 
-async function renderCurrentInventory({api,projectId,project,container,isCurrent,mode,onSaved,onPlans,view,headingActions,ownerPathDevice,onCreate}){
+async function renderCurrentInventory({api,projectId,project,container,isCurrent,mode,onSaved,onPlans,view,headingActions,ownerPathDevice,saveNew,onCreated,beforeWrite,onCorrect}){
  const compact=!!headingActions,owner=mode==='owner';
  const preferences=ownerPathDevice?ownerInventoryPreferences(api,projectId,ownerPathDevice):null;
  const rows=(await api.allRows('products',projectId,'*',{active:'eq.true'})).map(normalizeProduct);
@@ -105,14 +104,12 @@ async function renderCurrentInventory({api,projectId,project,container,isCurrent
  search.value=view.getState().query;
  let selectedCategory=view.getState().category;
  const current=()=>isCurrent()&&container.isConnected;
- const editorOptions=product=>({api,projectId,project,mode,product,rows,onSaved,onPlans,container,isCurrent:current,metadataOnly:!!preferences,categoryOptions:preferences?businessCategoryOptions({type:readBusinessType(projectId,browserPreferenceStorage()),products:rows,saved:settings.customCategories,hidden:settings.hiddenCategories,current:product?.category}):visibleCategories({customCategories:settings.customCategories,hiddenCategories:settings.hiddenCategories,inventoryCategories,requiredCategory:product?.category}),categoryLabels:settings.aliases});
+ const editorOptions=product=>({api,projectId,project,mode,product,rows,onSaved:product?onSaved:(onCreated??onSaved),onPlans,container,isCurrent:current,metadataOnly:!!preferences,saveNew,beforeWrite,categoryOptions:preferences?businessCategoryOptions({type:readBusinessType(projectId,browserPreferenceStorage()),products:rows,saved:settings.customCategories,hidden:settings.hiddenCategories,current:product?.category}):visibleCategories({customCategories:settings.customCategories,hiddenCategories:settings.hiddenCategories,inventoryCategories,requiredCategory:product?.category}),categoryLabels:settings.aliases});
  const editProduct=product=>{if(current())return openProductEditor(editorOptions(product));};
  const openSettings=()=>openInventoryCategorySettings({api,projectId,container,isCurrent:current,inventoryCategories,mode,preferences,categoryDefaults:preferences?[]:undefined,onSaved:()=>onSaved?.()});
  const openEntry=entryMode=>{
   if(!current())return;
-  if(!onCreate)return openInventoryProductEntry({...editorOptions(null),entryMode});
-  if(entryMode==='manual')return onCreate('');
-  return openBarcodeScanner({container,isCurrent:current,onDetected:barcode=>{if(current())onCreate(barcode);}});
+  return openInventoryProductEntry({...editorOptions(null),entryMode});
  };
  container.querySelector('[data-category-settings]')?.addEventListener('click',openSettings);
  if(compact&&owner)inventoryActions(headingActions,{onAdd:()=>{if(current())chooseEntry(container,openEntry);},onSettings:openSettings});
@@ -120,12 +117,18 @@ async function renderCurrentInventory({api,projectId,project,container,isCurrent
  const openDetails=async item=>{
   if(!item||!current())return;
   if(detailsDialog?.isConnected){detailsDialog.focus();return;}
-  const dialog=document.createElement('dialog');dialog.innerHTML='<div class="details"><div class="skeleton"></div></div><div class="actions">'+(mode==='owner'?'<button data-edit class="outline">تعديل</button><button data-archive class="outline">حذف الصنف</button>':'')+'<button data-close class="primary">إغلاق</button></div>';container.append(dialog);dialog.showModal();dialog.querySelector('[data-close]').onclick=()=>dialog.remove();
+  const dialog=document.createElement('dialog');
+  if(compact)dialog.className='inventory-product-detail';
+  dialog.setAttribute('aria-label',item.name);
+  const correction=onCorrect?'<button type="button" data-correct-product class="outline">تصحيح رصيد البداية</button>':'';
+  dialog.innerHTML=`<div class="details">${listSkeleton('جارٍ تحميل تفاصيل الصنف')}</div><div class="actions">${owner?`<button type="button" data-edit class="outline">${icon('edit',18)} تعديل البيانات</button>${correction}<button type="button" data-archive class="outline">${compact?'أرشفة الصنف':'حذف الصنف'}</button>`:''}<button type="button" data-close class="primary">إغلاق</button></div>`;
+  container.append(dialog);dialog.showModal();
   detailsDialog=dialog;
   dialog.dataset.productDetailsId=String(item.id);
   dialog.querySelector('[data-close]').onclick=()=>{if(!archiving)dialog.remove();};
   dialog.addEventListener('cancel',event=>{event.preventDefault();if(!archiving)dialog.remove();});
   dialog.querySelector('[data-edit]')?.addEventListener('click',()=>{if(archiving||!current()||!dialog.isConnected)return;dialog.remove();editProduct(item);});
+  dialog.querySelector('[data-correct-product]')?.addEventListener('click',()=>{if(archiving||!current()||!dialog.isConnected)return;dialog.remove();onCorrect(item);});
   let archiving=false;
   const showError=message=>{
    let alert=dialog.querySelector('[data-archive-error]');
@@ -135,10 +138,11 @@ async function renderCurrentInventory({api,projectId,project,container,isCurrent
   dialog.querySelector('[data-archive]')?.addEventListener('click',async()=>{
    if(archiving||!current()||!dialog.isConnected)return;
    try{assertProductArchiveAllowed(mode,item);}catch(error){showError(error.message);return;}
-   if(!window.confirm('هل تريد حذف '+(item.name||'هذا الصنف')+' من البضاعة؟'))return;
+   const caption=compact?`أرشفة ${item.name}؟ سيختفي من البضاعة الحالية ويبقى سجل عملياته محفوظًا.`:'هل تريد حذف '+(item.name||'هذا الصنف')+' من البضاعة؟';
+   if(!window.confirm(caption))return;
    archiving=true;
    const buttons=[...dialog.querySelectorAll('.actions button')];buttons.forEach(button=>button.disabled=true);
-   try{await api.archiveProduct(item.id);}
+   try{await beforeWrite?.(()=>current()&&dialog.isConnected);if(!current()||!dialog.isConnected)return;await api.archiveProduct(item.id);}
    catch(error){if(current()&&dialog.isConnected){showError(error.message||'تعذر حذف الصنف؛ لم تتغير بيانات المخزون');buttons.forEach(button=>button.disabled=false);}archiving=false;return;}
    dialog.remove();
    const index=rows.indexOf(item);
@@ -152,17 +156,18 @@ async function renderCurrentInventory({api,projectId,project,container,isCurrent
  const draw=()=>{
   const filtered=filterProducts(sortPinnedRows(rows,{...financeState,inventoryPinnedIds:[...pinned]}),search.value,selectedCategory),visible=visibleInventoryRows(filtered,view.getState().visibleLimit);
   renderInventorySummary(summary,totals);
-  const pinState=pinOperation.model();
-  list.innerHTML=(compact&&visible.length?inventoryTableMarkup(visible,settings.aliases,owner):visible.map(item=>inventoryCardMarkup(item,{aliases:settings.aliases,popularity:popularityLoaded?(popularity.get(String(item.id))||0):null,pinned:pinned.has(String(item.id)),mode,pinDisabled:pinState.busy||!!pinState.pending})).join(''))||'<p class="muted">'+(search.value.trim()?'لا توجد أصناف مطابقة للبحث.':'لا توجد أصناف في هذا التصنيف.')+'</p>';
+  const pinState=pinOperation?.model();
+  list.innerHTML=(compact&&visible.length?inventoryTableMarkup(visible,settings.aliases,owner):visible.map(item=>inventoryCardMarkup(item,{aliases:settings.aliases,popularity:popularityLoaded?(popularity.get(String(item.id))||0):null,pinned:pinned.has(String(item.id)),mode,pinDisabled:pinState?.busy||!!pinState?.pending})).join(''))||'<p class="muted">'+(search.value.trim()?'لا توجد أصناف مطابقة للبحث.':'لا توجد أصناف في هذا التصنيف.')+'</p>';
   if(filtered.length>visible.length){const more=document.createElement('button');more.type='button';more.className='outline';more.dataset.inventoryMore='true';more.textContent=`عرض المزيد من الأصناف (${filtered.length-visible.length})`;more.onclick=()=>{if(!current())return;const top=window.scrollY;view.dispatch({type:'more'});draw();window.scrollTo({top,behavior:'instant'});};list.append(more);}
  };
- const pinStatus=document.createElement('section');pinStatus.dataset.inventoryPinStatus='true';summary.after(pinStatus);
- const pinOperation=createInventoryPinOperation({api,projectId,state:financeState,mode,isCurrent:current,onChange:result=>{
+ const pinStatus=owner?document.createElement('section'):null;
+ if(pinStatus){pinStatus.dataset.inventoryPinStatus='true';summary.after(pinStatus);}
+ const pinOperation=pinStatus?createInventoryPinOperation({api,projectId,state:financeState,mode,isCurrent:current,onChange:result=>{
   financeState=result.state;pinned=new Set(pinnedIds(financeState));draw();pinStatus.replaceChildren();
   if(result.busy){const message=document.createElement('p');message.setAttribute('role','status');message.textContent=result.pending?'جارٍ التحقق من نتيجة التثبيت…':'جارٍ حفظ تثبيت الصنف…';pinStatus.append(message);}
   if(result.error){const message=document.createElement('p');message.setAttribute('role','alert');message.textContent=result.error;pinStatus.append(message);}
   if(result.pending&&!result.busy){const verify=document.createElement('button');verify.type='button';verify.className='outline';verify.dataset.verifyInventoryPin='true';verify.textContent='التحقق من نتيجة التثبيت';verify.onclick=()=>{if(current())void pinOperation.verify();};pinStatus.append(verify);}
- }});
+ }}):null;
  const showStatistics=()=>openInventoryStatistics({container,totals,isCurrent:current});
  summary.onclick=showStatistics;
  // Delegate list clicks once; filtering does not rebuild event handlers.
@@ -171,8 +176,8 @@ async function renderCurrentInventory({api,projectId,project,container,isCurrent
   if(edit&&list.contains(edit)&&owner){const item=productsById.get(edit.dataset.editProduct);if(item)editProduct(item);return;}
   const pin=event.target.closest('[data-pin-id]');
   if(pin&&list.contains(pin)){event.preventDefault();event.stopPropagation();if(mode!=='owner'||!current()||!productsById.has(pin.dataset.pinId))return;void pinOperation.toggle(pin.dataset.pinId);return;}
-  const button=event.target.closest('[data-product-id]');
-  if(button&&list.contains(button))openDetails(productsById.get(button.dataset.productId));
+  const target=event.target.closest('[data-product-id],[data-inventory-row]');
+  if(target&&list.contains(target))openDetails(productsById.get(target.dataset.productId||target.dataset.inventoryRow));
  });
  search.oninput=()=>{if(!current())return;view.dispatch({type:'query',value:search.value});draw();};
  search.onkeydown=event=>{if(event.key==='Enter'&&current()){event.preventDefault();search.blur();}};

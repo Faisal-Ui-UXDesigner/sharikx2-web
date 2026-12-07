@@ -25,6 +25,12 @@
 .entry-header{position:sticky;top:0;z-index:4;display:flex;justify-content:flex-start;align-items:center;gap:12px;background:var(--bg);margin:0 0 12px;min-height:48px;font-size:16px;font-weight:600;flex-shrink:0}
 .native-entry .entry-header .back-link{display:grid;place-items:center;min-height:48px;width:48px;flex:0 0 48px;padding:10px;border:0;border-radius:12px;color:var(--text);background:transparent}
 .native-entry .entry-form{display:flex;flex-direction:column;flex:1;gap:12px;min-width:0}
+.entry-progress{display:grid;gap:5px;color:var(--muted);padding-block:8px 4px}
+.entry-progress>div{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}
+.entry-progress i{height:5px;border-radius:6px;background:var(--border)}
+.entry-progress i:first-child{background:var(--primary)}
+.native-entry [data-replacement] output{display:block;margin-block:12px;text-align:center;font-size:18px;overflow-wrap:anywhere;user-select:all}
+.native-entry [data-replacement] .choice input{min-height:20px;margin:0;padding:0;width:20px}
 .entry-fields{min-width:0}.native-entry label{font-size:14px;font-weight:600;margin-bottom:20px}
 .native-entry input,.native-entry select{font:inherit;font-size:16px;font-weight:400;border-radius:12px;min-height:52px;padding:10px 16px;margin-top:8px;background:var(--field);border:1px solid var(--border)}
 .native-entry input[type=tel]{direction:ltr;text-align:left}

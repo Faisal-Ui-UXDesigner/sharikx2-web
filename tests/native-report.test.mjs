@@ -59,3 +59,14 @@ test('loader scopes eleven paginated sources and filters original payment/refund
  assert.deepEqual(calls.filter(row=>row[0]==='account_movements').map(row=>row[3]),[{reference_type:'eq.sale',movement_type:'eq.sale',direction:'eq.in'},{reference_type:'eq.sale_return',movement_type:'eq.sale_refund',direction:'eq.out'}]);
  await assert.rejects(loadNativeReport({},'',reportPeriod(first)));
 });
+
+test('operation links retain the parent record and exact return across report filters',()=>{
+ const period=reportPeriod(first,second,true);
+ const refs=filter=>new Map(nativeReport(fixture(),period,filter).rows.map(row=>[row.id,row.operation]));
+ assert.deepEqual(refs('الجميع').get('sale_return:r'),{kind:'sales',id:'s',returnId:'r'});
+ assert.deepEqual(refs('الجميع').get('purchase_return:pr'),{kind:'purchases',id:'p',returnId:'pr'});
+ assert.deepEqual(refs('الجميع').get('expense:e'),{kind:'expenses',id:'e'});
+ assert.deepEqual(refs('ديون الزبائن').get('return:r'),{kind:'sales',id:'s',returnId:'r'});
+ assert.deepEqual(refs('ديون الموردين').get('debt_purchase_returns:pr'),{kind:'purchases',id:'p',returnId:'pr'});
+ assert.equal(refs('ديون الزبائن').get('customer_collections:collection'),undefined);
+});

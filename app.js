@@ -89,7 +89,7 @@ async function openProject(opened,role){
   return;
  }
  notificationReadState=createNotificationReadState();project=opened;mode=role;rememberProject(sessionStore,opened,role);
- setCurrency(project.currency);screen='cashier';shell();
+ setCurrency(project.currency);screen=role==='viewer'?'accounts':'cashier';shell();
  void promptOpeningDistribution({api,storage:sessionStore,projectId:opened.id,mode:role,isCurrent:()=>project?.id===opened.id&&mode===role,onComplete:shell})
   .catch(error=>{if(project?.id===opened.id)notice(error.message);});
  // A shop created on the web opens before its number is known: read it once and refresh the header.
@@ -126,14 +126,22 @@ async function load(content,revision){try{
  }else if(screen==='faq'){
   renderFaq({container:content,isCurrent:()=>revision===epoch,onBack:()=>{screen='settings';shell();}});
  }else if(screen==='accounts'){
-  await renderFinancialAccounts({api,project,container:content,isCurrent:()=>revision===epoch,periodMode:accountPeriod,onPeriodChange:value=>{accountPeriod=value;shell();},mode,onTransfer:mode==='owner'&&window.SHARIKX2_CONFIG.transfers===true?()=>openTransfer({api,projectId:project.id,mode,storage:sessionStore,onSaved:shell}):undefined});
+  let accounts=content;
+  if(mode==='viewer'){
+   content.innerHTML=`<div class="viewer-project"><span>${escape(project.name||'المحل')}</span><span class="badge">مشاهدة فقط</span></div>
+    <section data-viewer-accounts></section><div class="actions viewer-debt-links"><button type="button" class="outline" data-customers>ديون الزبائن</button><button type="button" class="outline" data-suppliers>حسابات الموردين</button></div>`;
+   accounts=content.querySelector('[data-viewer-accounts]');
+   accounts.innerHTML='<div class="skeleton" role="status" aria-label="جارٍ تحميل الحسابات"></div>';
+   for(const section of ['customers','suppliers'])content.querySelector(`[data-${section}]`).onclick=()=>{screen=section;shell();};
+  }
+  await renderFinancialAccounts({api,project,container:accounts,isCurrent:()=>revision===epoch,periodMode:accountPeriod,onPeriodChange:value=>{accountPeriod=value;shell();},mode,onTransfer:mode==='owner'&&window.SHARIKX2_CONFIG.transfers===true?()=>openTransfer({api,projectId:project.id,mode,storage:sessionStore,onSaved:shell}):undefined});
   if(revision!==epoch)return;
   renderCurrencySettings({api,container:content,project,mode,isCurrent:()=>revision===epoch,onSaved:shell});
  }else if(['customers','suppliers'].includes(screen)){
   const kind=screen,projectId=project.id,current=()=>revision===epoch;
   const options={api,projectId,mode,storage:sessionStore,isCurrent:current,onSaved:shell};
   await renderDebtDirectory({container:content,kind,mode,isCurrent:current,loadSnapshot:()=>api.debts(projectId),
-   onBack:()=>{screen='cashier';shell();},onOpen:person=>personDetails(kind,person),
+   onBack:()=>{screen=mode==='viewer'?'accounts':'cashier';shell();},onOpen:person=>personDetails(kind,person),
    onAdd:()=>kind==='customers'?openCustomer(options):openSupplierCreate(options),onPurchase:()=>openPurchase(options),
    onEdit:person=>kind==='customers'?openCustomerEditor({...options,customer:person}):openSupplierEditor({...options,supplier:person}),
    onPayment:person=>personPayment(kind,person,revision,projectId),
@@ -142,12 +150,12 @@ async function load(content,revision){try{
  }else if(screen==='cashier'){
   content.innerHTML=`${cashierActions()}<section data-activity></section>`;
   content.querySelector('[data-customers]').onclick=()=>{screen='customers';shell();};content.querySelector('[data-suppliers]').onclick=()=>{screen='suppliers';shell();};
-  if(mode==='owner'){content.querySelector('[data-sale]').onclick=()=>openSale({api,projectId:project.id,mode,storage:sessionStore,isCurrent:()=>revision===epoch,onSaved:shell});content.querySelector('[data-expense]').onclick=()=>openExpense({api,projectId:project.id,mode,container:app,storage:sessionStore,isCurrent:()=>revision===epoch,onSaved:shell});content.querySelector('[data-purchase]').onclick=()=>openPurchase({api,projectId:project.id,mode,storage:sessionStore,isCurrent:()=>revision===epoch,onSaved:shell});}else{content.querySelectorAll('[data-sale],[data-expense],[data-purchase]').forEach(b=>{b.disabled=true;b.title='المشروع للمشاهدة فقط';});}
+  if(mode==='owner'){content.querySelector('[data-sale]').onclick=()=>openSale({api,projectId:project.id,mode,storage:sessionStore,isCurrent:()=>revision===epoch,onSaved:shell});content.querySelector('[data-expense]').onclick=()=>openExpense({api,projectId:project.id,mode,container:app,storage:sessionStore,isCurrent:()=>revision===epoch,onSaved:shell});content.querySelector('[data-purchase]').onclick=()=>openPurchase({api,projectId:project.id,mode,storage:sessionStore,isCurrent:()=>revision===epoch,onSaved:shell});}
   await renderActivity({api,projectId:project.id,container:content.querySelector('[data-activity]'),isCurrent:()=>revision===epoch,mode,onSaved:shell,storage:sessionStore,allowMutations:window.SHARIKX2_CONFIG.expenseMutations===true,onSale:saleDetails});
  }else if(screen==='plans'){
   await renderSubscriptionPlans({api,container:content,projectId:project.id,mode,isCurrent:()=>revision===epoch,onBack:()=>{screen='cashier';shell();}});
  }else if(screen==='reports'){
-  await renderReports({api,project,container:content,state:reportState,isCurrent:()=>revision===epoch,onAccounts:()=>{screen='accounts';shell();},onPlans:()=>{screen='plans';shell();}});
+  await renderReports({api,project,container:content,state:reportState,isCurrent:()=>revision===epoch,headingActions:mode==='viewer'?app.querySelector('[data-heading-actions]'):undefined,onAccounts:()=>{screen='accounts';shell();},onPlans:()=>{screen='plans';shell();}});
  }else if(screen==='partners'){
   await renderPartners({api,projectId:project.id,project,storage:sessionStore,container:content,mode,isCurrent:()=>revision===epoch,onSaved:shell,onPlans:()=>{screen='plans';shell();}});
  }else if(screen==='products'){
@@ -159,7 +167,13 @@ async function load(content,revision){try{
   const draw=()=>{const q=content.querySelector('#search').value;const shown=rows.filter(x=>`${x.name||''} ${x.customer?.name||''} ${x.sale_number||''}`.includes(q));content.querySelector('#rows').innerHTML=shown.map(x=>table==='sales'?`<button class="panel row record" data-sale="${escape(x.id)}"><div><b>مبيعة #${escape(x.sale_number)}</b><p>${escape(x.customer?.name||'زبون غير محدد')}</p><p class="muted">${escape(x.customer?.phone||'بدون رقم جوال')}</p><small>${escape(timestamp(x.created_at))}</small></div><div><strong>${money(x.total)}</strong><span class="badge">${escape(status(x.status))}</span></div></button>`:`<article class="panel"><p class="eyebrow">${escape(x.category||'بدون تصنيف')}</p><h2>${escape(x.name)}</h2><div class="metrics"><span>الوحدة<br><b>${escape(x.unit||'قطعة')}</b></span><span>سعر البيع<br><b>${money(x.sale_price,2)}</b></span></div><p class="muted">${escape(x.notes||'')}</p></article>`).join('')||'<div class="panel">لا توجد نتائج</div>';content.querySelector('#more').hidden=!hasMore;content.querySelectorAll('[data-sale]').forEach(b=>b.onclick=()=>saleDetails(b.dataset.sale));};
   content.querySelector('#search').oninput=draw;content.querySelector('#more').onclick=async e=>{const b=e.target;b.disabled=true;b.textContent='جارٍ التحميل…';try{const next=await api.rows(table,project.id,select,offset,table==='products'?{active:'eq.true'}:{});if(revision!==epoch)return;rows.push(...next);offset+=next.length;hasMore=next.length===20;draw();}catch(error){content.querySelector('#list-error').textContent=error.message;}finally{b.disabled=false;b.textContent='تحميل المزيد';}};draw();
  }
-}catch(error){if(revision!==epoch)return;content.innerHTML='<div class="panel"><p role="alert"></p><button class="outline">إعادة المحاولة</button></div>';content.querySelector('p').textContent=error.message;content.querySelector('button').onclick=shell;}}
+}catch(error){
+ if(revision!==epoch)return;
+ const target=content.querySelector('[data-viewer-accounts]')||content;
+ target.innerHTML='<div class="panel"><p role="alert"></p><button class="outline">إعادة المحاولة</button></div>';
+ target.querySelector('p').textContent=error.message;
+ target.querySelector('button').onclick=shell;
+}}
 function saleDetails(id){const revision=epoch,projectId=project.id;return openSaleDetails({api,container:app,projectId,saleId:id,mode,storage:sessionStore,isCurrent:()=>revision===epoch,onReturn:sale=>openReturn({api,projectId,mode,sale,storage:sessionStore,isCurrent:()=>revision===epoch,onSaved:()=>shell()})});}
 function personPayment(kind,person,revision=epoch,projectId=project.id){
  if(revision!==epoch)return;

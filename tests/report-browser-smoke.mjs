@@ -5,16 +5,20 @@ import {mkdir} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import {startPreviewServer} from '../scripts/preview-server.mjs';
 const require=createRequire(import.meta.url);
-const {chromium}=require('C:/Users/HP/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
-const browser=await chromium.launch({headless:true,channel:'msedge'});
+const {chromium,webkit}=require('C:/Users/HP/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
+const browser=await (process.argv.includes('--webkit')?webkit.launch():chromium.launch({headless:true,channel:'msedge'}));
 const preview=await startPreviewServer({root:fileURLToPath(new URL('..',import.meta.url))});
 const context=await browser.newContext({viewport:{width:390,height:844},timezoneId:'Asia/Hebron',serviceWorkers:'block'});
 const page=await context.newPage(),errors=[],calls=[];
+const setDate=(field,value)=>page.locator(field).evaluate((input,date)=>{
+  input.value=date;input.dispatchEvent(new Event('change',{bubbles:true}));
+},value);
 const deviceId='web-v1-22222222-2222-4222-8222-222222222222';
 await page.addInitScript(id=>localStorage.setItem('sharikx2-device:v1:'+encodeURIComponent('https://fixture.invalid'),id),deviceId);
 page.on('pageerror',error=>errors.push(error.message));
 let active=true,slow=false,malformedDebt=false;
 let holdFinance=false,onFinanceStarted,releaseFinance;
+const product={id:'viewer-item',name:'صنف مشترك',category:'مشروبات',barcode:'5900001',quantity:4,quantity_pieces:4,unit:'piece',sale_price:4,cost_price:2,weighted_unit_cost:2,active:true};
 const finance={revision:7,state:{revenues:[{id:'cashier-0',date:'2026-10-01',amount:999},{id:'cashier-46',date:'2026-10-02',amount:999}],
   entries:[{date:'2026-10-01',expenses:3}],
   partners:[{id:'partner-1',name:'شريك الاختبار',capital:100,share:60,active:true}],
@@ -37,11 +41,12 @@ await page.route('**/*',async route=>{
     data=[{id:'11111111-1111-4111-8111-111111111111',name:'مشروع اختبار محلي',share_pin:'1234',subscription_status:active?'active':'trial',subscription_expires_at:null,archived_at:null,created_at:'2026-09-01T00:00:00Z'}];
   }
   else if(url.pathname==='/rest/v1/sharikx2_products'){
-    assert.equal(request.method(),'GET');assert.equal(url.searchParams.get('project_id'),'eq.11111111-1111-4111-8111-111111111111');assert.equal(url.searchParams.get('select'),'id');assert.equal(url.searchParams.get('active'),'eq.true');data=[];
+    assert.equal(request.method(),'GET');assert.equal(url.searchParams.get('project_id'),'eq.11111111-1111-4111-8111-111111111111');assert.equal(url.searchParams.get('active'),'eq.true');data=url.searchParams.get('select')==='*'?[product]:[];
   }
   else if(url.pathname.endsWith('/get_sharikx2_financial_summary_v2'))data={net_project_value:120,liquidity:50,inventory_cost:63,customer_debt:12,supplier_debt:5,accounts:[{id:'cash',name:'النقد',balance:50}]};
   else if(url.pathname.endsWith('/get_sharikx2_debt_balances_v2'))data=malformedDebt?{customers:[],customer_debt:null}:{customer_debt:12.345,supplier_debt:5,customers:[{id:'debtor',name:'Test <img src=x>',phone:'0590000000',calculated_debt:'12.345'},{id:'settled',name:'مسدد',calculated_debt:'0.009'}],suppliers:[{id:'supplier-fixture',name:'مورد اختبار',calculated_debt:5}]};
   else if(url.pathname.endsWith('/get_sharikx2_supplier_history_v1'))data={supplier:{id:'supplier-fixture',project_id:'11111111-1111-4111-8111-111111111111',name:'مورد اختبار',opening_debt:5},purchases:[],payments:[],old_debts:[{id:'old-fixture',amount:5,description:'رصيد سابق',created_at:'2026-10-01T10:00:00Z'}],credits:[],purchase_returns:[],allocation_snapshot:{version:1,allocations:[]}};
+  else if(['/rest/v1/sharikx2_account_movements','/rest/v1/sharikx2_customer_payments','/rest/v1/sharikx2_sale_items'].includes(url.pathname))data=[];
   else if(url.pathname==='/rest/v1/sharikx2_supplier_old_debts')data=[{id:'old-fixture',amount:5,description:'رصيد سابق',created_at:'2026-10-01T10:00:00Z'}];
   else if(url.pathname==='/rest/v1/sharikx2_supplier_credit_refunds'){
     assert.equal(request.method(),'GET');assert.equal(url.searchParams.get('project_id'),'eq.11111111-1111-4111-8111-111111111111');assert.equal(url.searchParams.get('supplier_id'),'eq.supplier-fixture');data=[];
@@ -75,14 +80,14 @@ try{
   await page.locator('input[name=password]').fill('1234');
   await page.getByRole('button',{name:'دخول',exact:true}).click();
   await page.locator('[data-page=reports]').click();
-  await page.locator('[data-start]').fill('2026-10-01');
+  await setDate('[data-start]','2026-10-01');
   await page.waitForFunction(()=>document.querySelector('[data-customer-debt]')?.textContent.includes('120'));
   assert.match(await page.locator('.report-net').innerText(),/58.*د\.أ/s);
   assert.equal(await page.locator('[data-report-operation]').count(),48);
   assert.equal(await page.locator('[data-report-operation] img').count(),0);
   assert.match(await page.locator('[data-report-rows]').innerText(),/<img src=x/);
   await page.getByRole('button',{name:'فترة',exact:true}).click();
-  await page.locator('[data-end]').fill('2026-10-02');
+  await setDate('[data-end]','2026-10-02');
   await page.waitForFunction(()=>document.querySelectorAll('[data-report-operation]').length===50);
   assert.match(await page.locator('.report-net').innerText(),/28.*د\.أ/s);
   await page.locator('[data-type]').selectOption({label:'المشتريات'});
@@ -96,8 +101,8 @@ try{
   assert.deepEqual(overflowing,[],'No content may overflow the mobile viewport: '+JSON.stringify(overflowing));
   // A stale response must not overwrite the next screen or day.
   slow=true;
-  await page.locator('[data-start]').fill('2026-10-03');
-  await page.locator('[data-start]').fill('2026-10-01');
+  await setDate('[data-start]','2026-10-03');
+  await setDate('[data-start]','2026-10-01');
   await page.waitForFunction(()=>document.querySelector('.report-net')?.textContent.includes('28'));
   slow=false;
   await page.locator('[data-page=accounts]').click();
@@ -139,7 +144,7 @@ try{
   await page.getByRole('alert').waitFor();assert.match(await page.getByRole('alert').innerText(),/تعذر قراءة بيانات الديون/);
   malformedDebt=false;await page.getByRole('button',{name:'إعادة المحاولة',exact:true}).click();
   await page.locator('[data-person="debtor"]').waitFor();
-  // Reload as a free viewer. The range tab remains gated and returns remain owner-only.
+  // Android viewer starts on accounts and sees four read-only destinations.
   active=false;
   await page.locator('[data-debt-back]').click();
   await page.locator('[data-menu]').click();await page.locator('[data-logout]').click();
@@ -147,43 +152,54 @@ try{
   await page.locator('[data-viewer]').click();
   await page.locator('input[name=pin]').fill('1234');
   await page.getByRole('button',{name:'دخول',exact:true}).click();
-  await page.locator('[data-page=reports]').click();
-  await page.getByRole('button',{name:'فترة 🔒',exact:true}).click();
-  assert.equal(await page.locator('dialog').isVisible(),true);
-  assert.equal(await page.locator('[data-end]').count(),0);
-  await page.getByRole('button',{name:'إغلاق',exact:true}).click();
-  await page.locator('[data-start]').fill('2026-10-01');
-  await page.waitForFunction(()=>document.querySelector('[data-customer-debt]')?.textContent.includes('120'));
-  await page.locator('[data-page=cashier]').click();
-  await page.locator('[data-search]').fill('46');
-  await page.locator('.activity-record').first().click();
-  await page.waitForFunction(()=>document.querySelector('dialog .details .panel'));
-  assert.equal(await page.locator('[data-return]').isVisible(),false);
-  assert.equal(await page.locator('[data-return]').isDisabled(),true);
-  await page.getByRole('button',{name:'إغلاق',exact:true}).click();
-  await page.locator('[data-page=accounts]').click();
+  await page.locator('[data-viewer-accounts]').waitFor();
+  const joinCall=calls.findIndex(path=>path.endsWith('/join_sharikx2_project_v1'));
+  assert.deepEqual(await page.locator('nav button').evaluateAll(nodes=>nodes.map(node=>node.dataset.page)),['accounts','products','partners','reports']);
+  assert.equal(await page.locator('[data-sale],[data-expense],[data-purchase]').count(),0);
   await page.locator('[data-home-statistics]').waitFor();
+  await page.locator('[data-viewer-month] summary').waitFor();
+  await page.locator('[data-viewer-profit="partner-1"]').waitFor();
+  for(const width of [320,390,1440]){
+    await page.setViewportSize({width,height:844});
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  }
+  await page.setViewportSize({width:390,height:844});
   await page.locator('.account-details>summary').click();
   await page.getByRole('heading',{name:'الحسابات المالية',exact:true}).waitFor();
-  assert.equal(await page.getByRole('button',{name:'حفظ العملة',exact:true}).count(),0);
-  assert.equal(await page.getByRole('button',{name:'التحويل بين الحسابات',exact:true}).count(),0);
-  await page.locator('[data-page=partners]').click();
-  assert.equal(await page.locator('[data-edit-partner]').count(),0);
-  await page.locator('[data-page=cashier]').click();await page.locator('[data-customers]').click();
-  await page.locator('[data-person="debtor"]').waitFor();assert.equal(await page.locator('[data-collect]').count(),0);assert.equal(await page.locator('[data-add-customer]').count(),0);assert.equal(await page.locator('[data-edit-customer]').count(),0);
+  assert.equal(await page.locator('[data-home-transfer]').count(),0);
+  await page.locator('[data-customers]').click();
+  await page.locator('[data-person="debtor"]').waitFor();
+  assert.equal(await page.locator('[data-collect],[data-add-customer],[data-edit-customer]').count(),0);
   await page.locator('[data-debt-back]').click();
+  await page.locator('[data-page=products]').click();
+  await page.locator('[data-inventory-row="viewer-item"]').waitFor();
+  await page.locator('[data-inventory-search]').fill('5900001');
+  await page.locator('[data-inventory-row="viewer-item"]').waitFor();
+  assert.equal(await page.locator('[data-inventory-add],[data-category-settings],[data-edit-product]').count(),0);
+  await page.locator('[data-page=partners]').click();
+  await page.getByText('شريك الاختبار',{exact:true}).first().waitFor();
+  assert.equal(await page.locator('[data-edit-partner],[data-add-partner],[data-edit-retention]').count(),0);
   await page.locator('[data-page=reports]').click();
-  await page.locator('[data-start]').fill('2026-10-01');
-  await page.waitForFunction(()=>document.querySelector('[data-customer-debt]')?.textContent.includes('120'));
-  // Hold a real browser request until after logout, then release its stale response.
+  await page.locator('[data-mode=range]').click();
+  await setDate('[data-start]','2026-10-01');
+  await setDate('[data-end]','2026-10-02');
+  await page.locator('[data-report-filter]').click();
+  await page.locator('[data-filter="صافي الربح"]').click();
+  await page.waitForFunction(()=>document.querySelector('.report-net')?.textContent.includes('28'));
+  await page.locator('[data-report-operation]').first().click();
+  await page.locator('.native-report-movement-dialog').waitFor();
+  assert.equal(await page.locator('[data-return]').count(),0);
+  await page.locator('[data-close-movement]').click();
   const started=new Promise(resolve=>{onFinanceStarted=resolve;});holdFinance=true;
-  await page.locator('[data-start]').fill('2026-10-04');await started;
-  await page.locator('[data-page=cashier]').click();await page.locator('[data-menu]').click();await page.locator('[data-logout]').click();
+  await setDate('[data-start]','2026-10-04');await started;
+  await page.locator('[data-page=accounts]').click();await page.locator('[data-menu]').click();await page.locator('[data-logout]').click();
   const completed=page.waitForResponse(response=>new URL(response.url()).pathname==='/rest/v1/sharikx2_sales');
   releaseFinance();await completed;
   await page.locator('[data-login]').waitFor();
   assert.equal(await page.locator('.report-net').count(),0);
   assert.equal(await page.evaluate(()=>Object.keys(sessionStorage).some(key=>key.startsWith('sharikx2-auth:'))),false);
+  assert.ok(joinCall>=0);
+  assert.ok(!calls.slice(joinCall+1).some(path=>/accounting_mode|device_control|inventory_preferences|\/save_/.test(path)),calls.slice(joinCall+1).join('\n'));
   assert.equal(errors.length,0,errors.join('; '));
   assert.ok(calls.some(path=>path.includes('offset=40')));
   console.log('PASS: owner/viewer reports, pagination, currency, filters, stale responses, logout during pending reads, safe text and mobile layout');

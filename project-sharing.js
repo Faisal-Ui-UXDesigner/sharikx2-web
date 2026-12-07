@@ -19,7 +19,7 @@ export function projectShareText(project,pin){
 // In-memory only: never persist or log a share password in a request journal.
 // An uncertain sent request can only be read-verified, never re-sent/replaced.
 const attempts=new WeakMap();
-export function createSharingChange({api,projectId,mode}){
+export function createSharingChange({api,projectId,mode,ownerPathDevice}){
  if(mode!=='owner'||typeof projectId!=='string'||!projectId.trim())throw new Error('مشاركة المشروع متاحة للمالك الحالي فقط');
  if(!attempts.has(api))attempts.set(api,new Map());const entries=attempts.get(api);
  let running=null;
@@ -38,7 +38,7 @@ export function createSharingChange({api,projectId,mode}){
    if(fresh.share_pin!==source.share_pin)throw new Error('تغيّر رمز المشاركة؛ أعد تحميله قبل التغيير');
    if(requested===fresh.share_pin)return fresh;
    if(entries.has(projectId))throw new Error('يوجد طلب مشاركة جارٍ');entries.set(projectId,request);
-   try{sharingSaveResult(await api.setSharingPin(projectId,requested),projectId,requested);}catch(error){if(error.status===400&&['SHARE_PIN_ALREADY_USED','INVALID_SHARE_PIN','OWNER_REQUIRED','SHARIKX2_SHARING_REQUIRES_SUBSCRIPTION'].includes(error.message)&&entries.get(projectId)===request)entries.delete(projectId);throw error;}return verify(request);
+   try{sharingSaveResult(await api.setSharingPin(projectId,requested,ownerPathDevice),projectId,requested);}catch(error){if((error.notDispatched||error.status===400&&['SHARE_PIN_ALREADY_USED','INVALID_SHARE_PIN','OWNER_REQUIRED','SHARIKX2_SHARING_REQUIRES_SUBSCRIPTION'].includes(error.message))&&entries.get(projectId)===request)entries.delete(projectId);throw error;}return verify(request);
   })().finally(()=>{request.running=null;running=null;});
   running=task;request.running=task;return task;
  }};

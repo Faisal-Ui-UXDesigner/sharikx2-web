@@ -56,6 +56,10 @@ export function ownerApprovalHistory(state,projectId){
 export function ownerApprovalText(details,currency){
  const lines=['اعتماد حسابات الفترة',`تاريخ الاعتماد: ${details.at}`];
  if(details.cutoff!==null)lines.push(`وقت القطع: ${details.cutoff}`);
+ const result=details.event.snapshot.result;
+ for(const [key,label] of [['gross_profit','نتيجة الفترة'],['retained_change','حصة المحل من نتيجة الفترة']]){
+  if(result[key]!=null)lines.push(`${label}: ${approvalNumber(result[key])} ${currency}`);
+ }
  if(details.retained!==null)lines.push(`حصة المحل المتجمعة: ${details.retained} ${currency}`);
  for(const partner of details.partners){lines.push('',partner.name);for(const row of partner.values)lines.push(`${row.label}: ${row.amount} ${currency}`);}
  return lines.join('\n');

@@ -34,6 +34,15 @@ try{for(const engine of ['edge','webkit']){
     }
     if(name==='sharikx2_owner_path_v1'){
      if(p.p_action==='state')return structuredClone(source);
+     if(p.p_action==='prepare_lock'){
+      window.openingPreview={project_id:source.project_id,accounting_version:2,request_id:p.p_payload.request_id,review_token:'c'.repeat(64),opening_value:'42.125',opening_breakdown:{money:'30',goods:'12.125'},partners:[{id:'p',name:'اسم الشريك وقت التثبيت',share:'100',capital:'42.125'}]};
+      return structuredClone(openingPreview);
+     }
+     if(p.p_action==='commit_lock'){
+      if(p.p_payload.request_id!==openingPreview.request_id||p.p_payload.review_token!==openingPreview.review_token)throw Error('Wrong reviewed request');
+      source.opening_locked=true;source.locked_snapshot=openingPreview;source.value_recorded_so_far='999999';
+      return {...openingPreview,status:'confirmed'};
+     }
      if(p.p_action==='prepare_finance'){
       const values=p.p_payload.values,personal=values.entry_mode==='personal_purchase',moved=personal?Number(values.transfers[0].amount):Number(values.amount);
       financePreview={project_id:source.project_id,accounting_version:2,request_id:p.p_payload.request_id,review_token:'b'.repeat(64),kind:'partner_entry',values,plan:{entry_mode:values.entry_mode,amount:values.amount,capital_transferred:moved,cash_change:personal?0:Number(values.amount),account_balance_before:30,account_balance_after:30+Number(values.amount),retained_balance:10,new_partner_retained_entitlement_at_current_shares:4,partners:[{id:'p',name:'فيصل',capital_before:100,capital_after:personal?100-moved:100,share_before:100,share_after:60},{id:values.partner_id,name:values.name,capital_before:0,capital_after:moved,share_before:0,share_after:40}]}};return structuredClone(financePreview);
@@ -45,6 +54,7 @@ try{for(const engine of ['edge','webkit']){
    }};
    window.dispose=mountOwnerPath({app:document.querySelector('#app'),api,project:{id:source.project_id,name:'محل الاختبار',currency:'ILS'},notice:()=>{}});
   },ownerState());
+  await page.getByRole('heading',{name:'ماذا يوجد في محلك اليوم؟'}).waitFor();assert.equal(await page.locator('[data-setup-partners]').isDisabled(),true);
   await page.locator('[data-open=goods]').click();await page.locator('[data-opening-item]').first().waitFor();assert.equal(await page.locator('[data-pick]').count(),0);
   await page.locator('[data-opening-search]').fill('شاي');assert.equal(await page.locator('[data-opening-item]').count(),1);
   await page.locator('[data-confirm]').click();await page.locator('[data-review-edit]').first().waitFor();assert.equal(await page.locator('[data-review-edit]').count(),2);
@@ -54,8 +64,18 @@ try{for(const engine of ['edge','webkit']){
   await page.evaluate(()=>cancelFails=false);await page.locator('[data-review-edit]').first().click();await page.locator('dialog input[name=name]').waitFor();assert.equal(await page.locator('dialog input[name=name]').inputValue(),'شاي');await page.keyboard.press('Escape');
   await page.locator('[data-confirm]').click();await page.locator('[data-commit]').waitFor();await page.locator('[data-commit]').evaluate(button=>{button.click();button.click();});await page.locator('[data-finish]').waitFor();
   assert.equal(await page.evaluate(()=>calls.filter(call=>call.name==='sharikx2_opening_stock_v1'&&call.p.p_action==='commit').length),1);
-  await page.locator('[data-finish]').click();await page.locator('[data-nav=profits]').waitFor();
-  await page.evaluate(()=>source.opening_locked=true);await page.locator('[data-nav=profits]').click();await page.locator('[data-add-partner]').click();
+  await page.evaluate(()=>{source.sections.debts={status:'done'};source.partners_saved=true;source.lock_ready=true;source.value_recorded_so_far='42.125';});
+  await page.locator('[data-finish]').click();await page.locator('[data-setup-partners]').click();
+  await page.locator('[data-agree]').check();await page.locator('[data-lock]').click();
+  await page.locator('[data-sheet-action="0"]').click();assert.equal(await page.evaluate(()=>calls.some(call=>call.p.p_action==='prepare_lock')),false);
+  for(const check of await page.locator('[data-q]').all())await check.check();
+  await page.locator('[data-sheet-action="0"]').click();await page.getByRole('heading',{name:'تثبيت أرقام البداية؟'}).waitFor();
+  await page.locator('[data-commit]').evaluate(button=>{button.click();button.click();});
+  await page.locator('[data-go=review]').click();
+  assert.match(await page.locator('.op-body').innerText(),/42\.125.*اسم الشريك وقت التثبيت/s);
+  assert.doesNotMatch(await page.locator('.op-body').innerText(),/999,999/);
+  assert.equal(await page.evaluate(()=>calls.filter(call=>call.p.p_action==='commit_lock').length),1);
+  await page.locator('[data-locked-back]').click();await page.locator('[data-nav=profits]').click();await page.locator('[data-add-partner]').click();
   await page.locator('[data-entry-field=name]').fill('الشريك الجديد');await page.locator('[data-entry-mode=shop_contribution]').click();await page.locator('[data-entry-next]').click();
   await page.locator('[data-entry-field=amount]').fill('20');await page.locator('[data-entry-account]').selectOption('cash');await page.locator('[data-entry-next]').click();
   const newId=await page.evaluate(()=>JSON.parse(localStorage.getItem('owner-path-v2:'+source.project_id))['draft:partner_entry'].partner_id);

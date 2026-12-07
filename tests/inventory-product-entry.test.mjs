@@ -18,9 +18,9 @@ test('invalid entry modes empty scan and invalid conversions fail before creatin
  for(const options of [{entryMode:'bad'},{entryMode:'scan'},{product:{piecesPerUnit:NaN}},{product:{piecesPerUnit:.5}},{product:{piecesPerUnit:Infinity}}])assert.throws(()=>inventoryProductEntry(options));
 });
 test('native unit options are frozen and custom legacy units map to other without renaming',()=>{
- assert.ok(Object.isFrozen(INVENTORY_UNITS));assert.equal(INVENTORY_UNITS.length,11);assert.equal(inventoryUnitChoice('كغم').selected,'كغم');assert.deepEqual(inventoryUnitChoice('علبة'),{selected:CUSTOM_INVENTORY_UNIT,customUnit:'علبة'});
- const original=inventoryUnitChoice('علبة'),standard=changeInventoryUnitChoice(original,{type:'select',value:'كغم'}),custom=changeInventoryUnitChoice(standard,{type:'select',value:CUSTOM_INVENTORY_UNIT});
- assert.equal(selectedInventoryUnit(custom),'علبة');assert.ok(Object.isFrozen(custom));assert.equal(original.selected,CUSTOM_INVENTORY_UNIT);assert.throws(()=>changeInventoryUnitChoice(original,{type:'select',value:'bad'}));
+ assert.ok(Object.isFrozen(INVENTORY_UNITS));assert.equal(INVENTORY_UNITS.length,13);assert.equal(inventoryUnitChoice('كغم').selected,'كغم');assert.equal(inventoryUnitChoice('علبة').selected,'علبة');
+ const original=inventoryUnitChoice('دزينة'),standard=changeInventoryUnitChoice(original,{type:'select',value:'كغم'}),custom=changeInventoryUnitChoice(standard,{type:'select',value:CUSTOM_INVENTORY_UNIT});
+ assert.equal(selectedInventoryUnit(custom),'دزينة');assert.ok(Object.isFrozen(custom));assert.equal(original.selected,CUSTOM_INVENTORY_UNIT);assert.throws(()=>changeInventoryUnitChoice(original,{type:'select',value:'bad'}));
  assert.throws(()=>selectedInventoryUnit(inventoryUnitChoice('')));assert.equal(selectedInventoryUnit(changeInventoryUnitChoice(original,{type:'custom',value:' وحدة '})),'وحدة');
 });
 test('entry and unit models are frozen serializable objects',()=>{

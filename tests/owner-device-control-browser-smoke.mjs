@@ -14,7 +14,12 @@ async function setup(page,controlled){
   window.theme=createThemeController({document});window.writes=[];window.own='';window.loseRequest=false;
   window.deviceRow={project_id:state.project_id,active_device_id:controlled?'':'android-current',active_device_name:controlled?'هذا المتصفح':'الجهاز القديم',generation:4,last_seen_at:'2026-11-14T10:00:00Z',requested_device_id:controlled?'android-request':null,requested_device_name:controlled?'جوال جديد':null,requested_at:controlled?'2026-11-14T10:10:00.123456Z':null};
   const clear=()=>{deviceRow.requested_device_id=null;deviceRow.requested_device_name=null;deviceRow.requested_at=null;};
-  const api={config:{url:'https://fixture.invalid'},request:async()=>[],allRows:async()=>[],sharingProject:async()=>({}),deviceControl:async()=>structuredClone(deviceRow),rpc:async(name,p)=>{
+  window.pin='0123';window.shareWrites=0;
+  const api={config:{url:'https://fixture.invalid'},request:async()=>[],allRows:async()=>[],
+   sharingProject:async()=>({id:state.project_id,name:'محل الأجهزة',share_pin:pin}),
+   setSharingPin:async(id,value,device)=>{if(device?.projectId!==id||device.mode!=='owner')throw Error('Wrong owner scope');pin=value;shareWrites++;return {id,share_pin:pin};},
+   deviceControl:async()=>structuredClone(deviceRow),rpc:async(name,p)=>{
+   if(name==='get_sharikx2_owner_access_metadata_v1')return {id:p.p_project_id,google_linked:true};
    if(name==='claim_sharikx2_device_control_v1'){own=p.p_device_id;if(!deviceRow.active_device_id)deviceRow.active_device_id=own;return ownerDevicePayload(deviceRow,own);}
    if(name==='sharikx2_owner_path_v1'&&p.p_action==='state')return structuredClone(state);
    writes.push({name,p:structuredClone(p)});
@@ -38,13 +43,27 @@ try{
    await page.locator('[data-reject-device]').evaluate(button=>{button.click();button.click();});await page.waitForFunction(()=>!document.querySelector('[data-reject-device]'));
    assert.equal(await page.evaluate(()=>writes.length),1);assert.equal(await page.evaluate(()=>writes[0].p.p_requested_at),'2026-11-14T10:10:00.123457Z');
    await page.evaluate(()=>{deviceRow.requested_device_id='android-request';deviceRow.requested_device_name='جوال جديد';deviceRow.requested_at='2026-11-14T12:00:00Z';});
-   await page.locator('[data-menu]').click();await page.locator('[data-s=device]').click();await page.locator('.owner-device-current').waitFor();
+   await page.locator('[data-menu]').click();
+   await page.locator('[data-s=google] em').filter({hasText:'مرتبطة'}).waitFor();
+   await page.locator('[data-s=google]').click();
+   await page.getByRole('status').filter({hasText:'مرتبطة'}).waitFor();
+   await page.locator('[data-sback]').click();
+   await page.locator('[data-s=share]').click();
+   await page.locator('[data-change-pin]').click();
+   await page.locator('[name=pin]').fill('0345');
+   await page.locator('[data-save-sharing]').click();await page.locator('[data-confirm-sharing]').click();
+   await page.locator('[data-sharing-pin]').filter({hasText:'0345'}).waitFor();
+   await page.locator('[data-close-sharing]').click();
+   assert.equal((await page.locator('.op-code b').textContent()).replace(/\s/g,''),'0345');
+   assert.equal(await page.evaluate(()=>shareWrites),1);
+   await page.locator('[data-sback]').click();
+   await page.locator('[data-s=device]').click();await page.locator('.owner-device-current').waitFor();
    await page.evaluate(()=>localStorage.setItem('sharikx2-pending-transfer:'+project,JSON.stringify({pending:true})));
    await page.locator('[data-approve-device]').click();await page.locator('[data-error]').filter({hasText:'العمليات المحفوظة'}).waitFor();assert.equal(await page.evaluate(()=>writes.length),1);
    await page.evaluate(()=>localStorage.removeItem('sharikx2-pending-transfer:'+project));await page.locator('[data-refresh-device]').last().click();
    for(const mode of ['light','dark']){await page.evaluate(mode=>theme.set(mode),mode);for(const width of [320,390,1440]){await page.setViewportSize({width,height:844});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);}}
    await page.setViewportSize({width:390,height:844});await mkdir('tests/screenshots/device-parity',{recursive:true});await page.screenshot({path:`tests/screenshots/device-parity/${engine}.png`,fullPage:true});
-   await page.locator('[data-approve-device]').click();await page.getByText('المحل مفتوح على جهاز آخر',{exact:true}).waitFor();assert.equal(await page.locator('[data-nav]').count(),0);assert.equal(await page.evaluate(()=>writes.length),2);assert.deepEqual(errors,[]);await context.close();
+   await page.locator('[data-approve-device]').click();await page.getByText('التحكم بالمحل على جهاز آخر',{exact:true}).waitFor();assert.equal(await page.locator('[data-nav]').count(),0);assert.equal(await page.evaluate(()=>writes.length),2);assert.deepEqual(errors,[]);await context.close();
    const blockedContext=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'}),blocked=await blockedContext.newPage();blocked.on('pageerror',error=>errors.push(error.message));
    await setup(blocked,false);await blocked.locator('[data-request]').waitFor();await blocked.evaluate(()=>{loseRequest=true;});await blocked.locator('[data-request]').click();await blocked.getByRole('button',{name:'التحقق من الطلب السابق',exact:true}).waitFor();
    await blocked.locator('[data-request]').click();await blocked.locator('[data-check]').waitFor();assert.equal(await blocked.evaluate(()=>writes.length),1);

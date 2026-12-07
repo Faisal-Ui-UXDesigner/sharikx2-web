@@ -1,4 +1,5 @@
-import {escape,money} from './ui.js';
+import {escape,money,timestamp} from './ui.js';
+import {openOwnerOperationDetails} from './owner-operation-details-ui.js';
 import {icon} from './icons.js';
 import {reportPeriod} from './reports.js';
 import {loadNativeReport,NATIVE_REPORT_FILTERS} from './native-report.js';
@@ -6,10 +7,11 @@ import {nativeReportState,reportPreset,shiftReportDay} from './native-report-sta
 import {palestineDate} from './financial.js';
 import {listSkeleton} from './primary-page-ui.js';
 const tokens=new WeakMap();
+const PAGE_SIZE=50;
 const metric=(title,value,tone='')=>`<div class="report-metric ${tone}"><small>${escape(title)}</small><strong>${escape(money(value,2))}</strong></div>`;
 
-function movementDetails(container,row,showImpact){
- if(container.querySelector('dialog[open]'))return;
+export function openReportMovement({api,projectId,container,row,showImpact=false,isCurrent}){
+ if(!row||!isCurrent()||container.querySelector('dialog[open]'))return;
  const dialog=container.ownerDocument.createElement('dialog');
  dialog.className='native-report-movement-dialog';
  dialog.setAttribute('aria-label','تفاصيل الحركة');
@@ -18,11 +20,18 @@ function movementDetails(container,row,showImpact){
  ${row.kind?`<div class="report-metric"><small>نوع الحركة</small><b>${escape(row.kind)}</b></div>`:''}
  ${metric('المبلغ في التقرير',row.amount,row.amount<0?'negative':'')}
  ${showImpact?metric('الأثر في صافي الربح',row.impact,row.impact<0?'negative':'positive'):''}
- </div><button type="button" class="outline" data-close-movement>إغلاق</button>`;
- const close=()=>{if(dialog.open)dialog.close();dialog.remove();};
- dialog.querySelector('button').onclick=close;
+ </div><div class="actions">${row.operation?`<button type="button" class="primary" data-open-record>${row.operation.returnId?'عرض المرتجع':'عرض تفاصيل العملية'}</button>`:''}<button type="button" class="outline" data-close-movement>إغلاق</button></div>`;
+ const current=()=>container.isConnected&&dialog.isConnected&&dialog.open&&isCurrent();
+ const previous=document.activeElement;
+ const close=()=>{observer.disconnect();dialog.remove();if(previous?.isConnected&&isCurrent())previous.focus();};
+ const observer=new MutationObserver(()=>{if(!current())close();});
+ dialog.querySelector('[data-close-movement]').onclick=close;
+ dialog.querySelector('[data-open-record]')?.addEventListener('click',()=>{
+  if(current())openOwnerOperationDetails({api,projectId,owner:dialog,...row.operation,isCurrent:current});
+ });
  dialog.addEventListener('cancel',event=>{event.preventDefault();close();});
  container.append(dialog);dialog.showModal();
+ observer.observe(container.ownerDocument.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['open']});
 }
 
 function reportControls(tab,range){
@@ -30,7 +39,7 @@ function reportControls(tab,range){
  const title=range?'تقرير الفترة':tab.start===today?'تقرير اليوم':tab.start===yesterday?'تقرير أمس':'تقرير يوم محدد';
  const presets=range?[['week','آخر 7 أيام'],['month','هذا الشهر'],['custom','فترة مخصصة']]:[['today','اليوم',tab.start===today],['yesterday','أمس',tab.start===yesterday]];
  const date=(name,label,value)=>`<label class="native-report-date" aria-label="${label}"><span aria-hidden="true">${label}</span><bdi dir="ltr" aria-hidden="true">${escape(value)}</bdi>${icon('calendar',20)}<input type="date" aria-label="${label}" ${name} value="${escape(value)}" required></label>`;
- return `<div class="tabs report-tabs"><button type="button" data-mode="day" class="${range?'':'primary'}" aria-pressed="${!range}">${icon('calendar',20)} اليوم</button><button type="button" data-mode="range" class="${range?'primary':''}" aria-pressed="${range}">${icon('calendar',20)} الفترة</button></div>
+ return `<div class="tabs report-tabs"><button type="button" data-mode="day" class="${range?'':'primary'}" aria-pressed="${!range}">${icon('calendar',20)} يوم واحد</button><button type="button" data-mode="range" class="${range?'primary':''}" aria-pressed="${range}">${icon('calendar',20)} فترة</button></div>
  <section class="panel report-date-panel"><h3>${title}</h3><div class="op-chips report-presets">${presets.map(([id,label,selected])=>`<button type="button" class="op-chip${selected?' on':''}" data-preset="${id}"${range?'':` aria-pressed="${!!selected}"`}>${label}</button>`).join('')}</div>
  <div class="native-report-dates ${range?'is-range':''}">${date('data-start',range?'من':'التاريخ',tab.start)}${range?date('data-end','إلى',tab.end):''}</div>
  <div class="report-filter"><span>نوع العمليات</span><button type="button" class="outline native-report-filter" data-report-filter>${icon('filter',20)}<span>${tab.type==='الجميع'?'كل العمليات':escape(tab.type)}</span></button></div>
@@ -58,7 +67,7 @@ export async function renderNativeReports({api,project,container,state,isCurrent
  async function draw(){
   if(!mounted())return;const revision=++generation,current=()=>mounted()&&revision===generation,tab=nativeReportState(state);
   container.classList.add('native-report-page');
-  container.innerHTML=`${reportControls(tab,!!state.range)}<div data-summary>${listSkeleton('جارٍ تحميل التقرير',3)}</div><h2 data-report-heading hidden>سجل العمليات</h2><section data-days></section>`;
+  container.innerHTML=`${reportControls(tab,!!state.range)}<div data-summary aria-live="polite">${listSkeleton('جارٍ تحميل التقرير',3)}</div><h2 data-report-heading hidden>سجل العمليات</h2><section data-days></section>`;
   container.querySelectorAll('[data-mode]').forEach(button=>button.onclick=()=>{if(current()){state.range=button.dataset.mode==='range';void draw();}});
   container.querySelectorAll('[data-preset]').forEach(button=>button.onclick=()=>{
    if(!current())return;
@@ -79,18 +88,21 @@ export async function renderNativeReports({api,project,container,state,isCurrent
   };
   try{
    const report=await loadNativeReport(api,project.id,reportPeriod(tab.start,tab.end,!!state.range),tab.type);if(!current())return;
-   container.querySelector('[data-summary]').innerHTML=nativeReportSummary(report);const heading=container.querySelector('[data-report-heading]');heading.hidden=false;heading.textContent=tab.type==='صافي الربح'?'الحركات المؤثرة في صافي الربح':tab.type==='الجميع'?'سجل العمليات':'سجل · '+tab.type;
+   const {from,to,range}=report.period;
+   const period=`<bdi dir="ltr">${escape(from)}</bdi>${range?` إلى <bdi dir="ltr">${escape(to)}</bdi>`:''}`;
+   container.querySelector('[data-summary]').innerHTML=`<div class="report-read-status muted small"><span>${period}</span><span>آخر تحميل <bdi>${escape(timestamp(new Date().toISOString()))}</bdi></span></div>`+nativeReportSummary(report);
+   const heading=container.querySelector('[data-report-heading]');heading.hidden=false;heading.textContent=tab.type==='صافي الربح'?'الحركات المؤثرة في صافي الربح':tab.type==='الجميع'?'سجل العمليات':'سجل · '+tab.type;
    const days=container.querySelector('[data-days]');
    days.innerHTML='<div data-report-rows></div><button class="outline" data-report-more>عرض المزيد من العمليات</button>';
    const list=days.querySelector('div'),more=days.querySelector('button'),showImpact=tab.type==='صافي الربح';
    let offset=0;
    list.onclick=event=>{
     const button=event.target.closest('[data-report-operation]');
-    if(button&&current())movementDetails(container,report.rows[Number(button.dataset.reportOperation)],showImpact);
+    if(button&&current())openReportMovement({api,projectId:project.id,container,row:report.rows[Number(button.dataset.reportOperation)],showImpact,isCurrent:current});
    };
-   const append=()=>{
+   const append=limit=>{
     if(!current())return;
-    const until=Math.min(report.rows.length,offset+50);
+    const until=Math.min(report.rows.length,limit);
     list.insertAdjacentHTML('beforeend',report.rows.slice(offset,until).map((row,index)=>`<button type="button" class="panel report-operation" data-report-operation="${offset+index}">
      <span class="report-operation-name"><b>${escape(row.title)}</b><small class="muted"><bdi>${escape(row.at)}</bdi></small></span>
      <strong class="${row.amount<0?'negative':''}">${escape(money(row.amount,2))}</strong>
@@ -98,7 +110,10 @@ export async function renderNativeReports({api,project,container,state,isCurrent
     </button>`).join(''));
     offset=until;more.hidden=offset>=report.rows.length;
    };
-   more.onclick=append;append();
+   const browseKey=JSON.stringify([project.id,from,to,range,tab.type]);
+   if(state.browse?.key!==browseKey)state.browse={key:browseKey,limit:PAGE_SIZE};
+   more.onclick=()=>{if(current()){state.browse.limit=offset+PAGE_SIZE;append(state.browse.limit);}};
+   append(state.browse.limit);
    if(!report.rows.length)list.innerHTML='<p class="muted">لا توجد عمليات مؤكدة.</p>';
   }catch(error){if(current()){container.querySelector('[data-summary]').innerHTML='<section class="panel"><p role="alert"></p><button class="outline" data-retry-report>إعادة المحاولة</button></section>';container.querySelector('[role=alert]').textContent=error?.message||'تعذر تحميل التقرير؛ أعد المحاولة';container.querySelector('[data-retry-report]').onclick=draw;}}
  }

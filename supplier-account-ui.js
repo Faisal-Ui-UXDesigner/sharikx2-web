@@ -21,7 +21,7 @@ export async function openSupplierAccount({api,container,projectId,person,mode,s
  if(!person?.id||!projectId||person.project_id!==undefined&&person.project_id!==projectId)throw new Error('بيانات المورد غير صالحة');
  if(container.querySelector('.supplier-account-page'))return;
  const captured=Object.freeze({...person}),dialog=document.createElement('dialog');
- dialog.className='supplier-account-page';dialog.setAttribute('aria-label','حساب المورد');dialog.innerHTML=supplierAccountShell();container.append(dialog);dialog.showModal();
+ dialog.className=mutationPolicy==='owner-path'?'supplier-account-page owner-supplier-ledger':'supplier-account-page';dialog.setAttribute('aria-label','حساب المورد');dialog.innerHTML=supplierAccountShell();container.append(dialog);dialog.showModal();
  let busy=false,ended=false,loaded=false,child=null;
  const current=()=>!ended&&dialog.isConnected&&dialog.open&&container.isConnected&&isCurrent();
  const close=()=>{if(busy||ended)return;ended=true;observer.disconnect();dialog.remove();};
@@ -74,7 +74,7 @@ export async function openSupplierAccount({api,container,projectId,person,mode,s
     host.innerHTML='<p class="muted small">خصم الفاتورة ومرتجع الشراء غير متاحين لهذا المحل حاليًا.</p>';
    }
    if(view.identity.active&&view.identity.debt>.009){
-    const collect=document.createElement('button');collect.type='button';collect.className='primary';collect.dataset.detailsCollect='';collect.textContent=onCollect?'مراجعة دفعة للمورد':'السداد غير متاح حاليًا';collect.disabled=!onCollect;host.prepend(collect);
+    const collect=document.createElement('button');collect.type='button';collect.className='primary';collect.dataset.detailsCollect='';collect.textContent=onCollect?'تسديد دفعة':'السداد غير متاح حاليًا';collect.disabled=!onCollect;host.prepend(collect);
     collect.onclick=()=>{if(current()&&!busy&&onCollect){close();onCollect(fresh);}};
    }
   }

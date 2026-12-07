@@ -65,3 +65,17 @@ test('purchase details show recorded stock cost, debt relief and supplier credit
  purchase.returns[0].purchase_id='foreign';
  await assert.rejects(loadOwnerPurchaseDetails(api,projectId,purchase.id));
 });
+
+test('purchase return links use saved line values and original product name',async()=>{
+ const purchase=historyFixture().purchases[0];
+ purchase.supplier_id='supplier';purchase.items[0].product_id='product';purchase.items[0].product_name='Original';
+ const item={id:'ri',return_id:'r',purchase_item_id:'pi',product_id:'product',quantity_pieces:'0.05',refund_amount:'0.05'};
+ purchase.returns=[{id:'r',purchase_id:purchase.id,project_id:projectId,created_at:'2026-10-01T10:00:00Z',total:'0.05',debt_reduction:'0.03',credit_amount:'0.02',discount_reversal:0,inventory_cost:'0.05',items:[item]}];
+ const api={rows:async()=>[purchase]};
+ const result=await loadOwnerPurchaseDetails(api,projectId,purchase.id);
+ assert.equal(result.returns[0].items[0].name,'Original');
+ assert.equal(result.returns[0].items[0].quantity,0.05);
+ assert.equal(result.returns[0].items[0].refund,0.05);
+ item.purchase_item_id='other';
+ await assert.rejects(loadOwnerPurchaseDetails(api,projectId,purchase.id));
+});

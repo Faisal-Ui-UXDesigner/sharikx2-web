@@ -47,7 +47,7 @@ export class Api {
     this.assertGeneration(generation);return subscriptionPaymentSettings(rows);
   }
   subscriptionRequests(projectId){return loadSubscriptionRequests(this,projectId);}
-  changeOwnerPassword(projectId,current,next,confirmation){return changeOwnerPassword(this,projectId,current,next,confirmation);}
+  changeOwnerPassword(projectId,current,next,confirmation,ownerPathDevice){return changeOwnerPassword(this,projectId,current,next,confirmation,ownerPathDevice);}
   constructor(config,storage=null) {
     this.config=config;this.auth=null;this.refreshing=null;this.generation=0;this.storage=storage;this.deviceContext=null;this.deviceEpoch=0;
     this.sessionKey=`sharikx2-auth:${config.url}`;
@@ -60,8 +60,8 @@ export class Api {
     this.deviceEpoch++;this.deviceContext=Object.freeze({projectId,mode,identityStorage});
   }
   assertDeviceEpoch(epoch,dispatched=false){if(epoch!==this.deviceEpoch){const error=deviceWriteError(dispatched?'تغيّر المشروع بعد الطلب؛ أعد التحقق من نتيجته الأصلية':'تغيّر المشروع أثناء التحقق؛ لم يُرسل طلب جديد','DEVICE_CONTEXT_CHANGED');if(dispatched)delete error.notDispatched;throw error;}}
-  async assertDeviceWrite(projectId){
-    const context=this.deviceContext,epoch=this.deviceEpoch,generation=this.generation;
+  async assertDeviceWrite(projectId,context=this.deviceContext){
+    const epoch=this.deviceEpoch,generation=this.generation;
     if(!context)return; // Onboarding/initial seed, before an opened project.
     if(context.mode!=='owner'||context.projectId!==projectId)throw deviceWriteError('التعديل متاح لمالك المشروع الحالي فقط');
     if(globalThis.navigator?.onLine===false)throw deviceWriteError('يلزم الاتصال بالإنترنت للتحقق من الجهاز المسؤول');
@@ -106,29 +106,30 @@ export class Api {
     }
     return this.refreshing;
   }
-  async request(path,options={}) {
+  async request(path,options={},ownerPathDevice) {
     assertIsolatedPath(path);
     options={...options,headers:options.headers?{...options.headers}:undefined};
     if(options.body!==undefined&&typeof options.body!=='string')throw new Error('طلب الشبكة يجب أن يكون ملتقطًا كنص ثابت');
     const generation=this.generation,deviceEpoch=this.deviceEpoch;let writeIdentity;
-    if(this.deviceContext){
+    const context=this.deviceContext||ownerPathDevice;
+    if(context){
       const scope=deviceRequestScope(path,options);
       if(scope.kind!=='read'){
-        if(this.deviceContext.mode!=='owner'||scope.projectId!==this.deviceContext.projectId)throw deviceWriteError('طلب التعديل لا يخص مشروع المالك الحالي');
-        if(scope.kind==='write')writeIdentity=await this.assertDeviceWrite(scope.projectId);
+        if(context.mode!=='owner'||scope.projectId!==context.projectId)throw deviceWriteError('طلب التعديل لا يخص مشروع المالك الحالي');
+        if(scope.kind==='write')writeIdentity=await this.assertDeviceWrite(scope.projectId,context);
       }
     }
     this.assertGeneration(generation);this.assertDeviceEpoch(deviceEpoch);
     const token=await this.session();
     this.assertGeneration(generation);
     this.assertDeviceEpoch(deviceEpoch);
-    if(writeIdentity&&readDeviceIdentity(this.deviceContext.identityStorage,this.config.url)!==writeIdentity)throw deviceWriteError('تغيّرت هوية المتصفح قبل إرسال الحفظ');
+    if(writeIdentity&&readDeviceIdentity(context.identityStorage,this.config.url)!==writeIdentity)throw deviceWriteError('تغيّرت هوية المتصفح قبل إرسال الحفظ');
     const result=await this.fetch(path,options,token);
     this.assertGeneration(generation);
     this.assertDeviceEpoch(deviceEpoch,true);
     return result;
   }
-  rpc(name,body) {return this.request(`/rest/v1/rpc/${name}`,{method:'POST',body:JSON.stringify(body)});}
+  rpc(name,body,ownerPathDevice) {return this.request(`/rest/v1/rpc/${name}`,{method:'POST',body:JSON.stringify(body)},ownerPathDevice);}
   restore(phone,password,country) {return this.rpc('restore_sharikx2_owner_project_v2',{p_owner_phone:projectPhone(phone,country),p_owner_password:password});}
   createProject(name,phone,password,country) {return this.rpc('create_sharikx2_project_v3',{p_name:name,p_owner_phone:projectPhone(phone,country),p_owner_password:password,p_wallet_1_name:'بال باي',p_wallet_2_name:'جوال باي'});}
   saveFinanceState(id,state,revision=0) {return this.rpc('save_sharikx2_finance_state_v1',{p_project_id:id,p_state:state,p_expected_revision:revision});}
@@ -152,9 +153,9 @@ export class Api {
     if(typeof projectId!=='string'||!projectId.trim())throw new Error('هوية المشروع غير صالحة');const generation=this.generation;
     const rows=await this.request(`/rest/v1/sharikx2_projects?id=eq.${encodeURIComponent(projectId)}&select=id,name,share_pin,subscription_status,subscription_expires_at,archived_at&limit=1`);this.assertGeneration(generation);return sharingProjectResult(rows,projectId);
   }
-  async setSharingPin(projectId,pin){
+  async setSharingPin(projectId,pin,ownerPathDevice){
     if(typeof projectId!=='string'||!projectId.trim())throw new Error('هوية المشروع غير صالحة');const captured=sharePin(pin),generation=this.generation;
-    const result=await this.rpc('set_sharikx2_share_pin_v1',{p_project_id:projectId,p_share_pin:captured});this.assertGeneration(generation);return sharingSaveResult(result,projectId,captured);
+    const result=await this.rpc('set_sharikx2_share_pin_v1',{p_project_id:projectId,p_share_pin:captured},ownerPathDevice);this.assertGeneration(generation);return sharingSaveResult(result,projectId,captured);
   }
   summary(id) {return this.rpc('get_sharikx2_financial_summary_v2',{p_project_id:id});}
   financialActivity(id,from=null,to=null) {return this.rpc('get_sharikx2_financial_activity_v2',{p_project_id:id,p_from:from,p_to:to});}

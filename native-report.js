@@ -10,7 +10,7 @@ export function nativeReport(source,period,filter='الجميع'){
  if(!NATIVE_REPORT_FILTERS.includes(filter))throw Error('نوع التقرير غير صالح');
  const base=sharedReport(source,period,'الجميع'),customer=[],supplier=[],extra=[],impacts=new Map(),seen=new WeakMap(),extraIds=new Set();
  const inside=at=>at.slice(0,10)>=base.period.from&&at.slice(0,10)<=base.period.to;
- const add=(target,key,date,title,amount,settlement=false)=>{const at=reportTimestamp(date);if(!seen.has(target))seen.set(target,new Set());const ids=seen.get(target);if(!inside(at)||ids.has(key)||amount===0)return;ids.add(key);target.push(Object.freeze({id:key,at,title,kind:target===customer?'ديون الزبائن':'ديون الموردين',amount,settlement}));};
+ const add=(target,key,date,title,amount,settlement=false,operation=null)=>{const at=reportTimestamp(date);if(!seen.has(target))seen.set(target,new Set());const ids=seen.get(target);if(!inside(at)||ids.has(key)||amount===0)return;ids.add(key);target.push(Object.freeze({id:key,at,title,kind:target===customer?'ديون الزبائن':'ديون الموردين',amount,settlement,...(operation&&{operation:Object.freeze(operation)})}));};
  const aggregate=list=>{const values=new Map(),seen=new Set();for(const row of rows(list)){if(seen.has(id(row)))continue;seen.add(row.id);if(typeof row.reference_id!=='string'||!row.reference_id)throw Error('مرجع الدفعة غير متاح');values.set(row.reference_id,decimalSum([values.get(row.reference_id)||0,number(row.amount)]));}return values;};
  const paid=aggregate(source.sale_payments),refunds=aggregate(source.sale_refunds);
  const processedSales=new Set();
@@ -19,20 +19,23 @@ export function nativeReport(source,period,filter='الجميع'){
   const returned=rows(sale.returns??[]),total=decimalSum([number(sale.total),...returned.map(row=>number(row.total))]),cost=decimalSum([number(sale.cost_total),...returned.map(row=>sum(row.items,'cost_amount'))]);
   impacts.set('sale:'+sale.id,decimalSum([total,-cost]));
   for(const row of returned){impacts.set('sale_return:'+id(row),decimalSum([-number(row.total),sum(row.items,'cost_amount')]));
-   if(sale.customer_id!=null){const reduction=decimalSum([number(row.total),-(refunds.get(row.id)||0)]);if(reduction<-.00001)throw Error('مبلغ رد النقد أكبر من المرتجع؛ تعذر تقرير الدين');add(customer,'return:'+row.id,row.created_at,'تخفيض دين الزبون بمرتجع',-Math.max(0,reduction));}}
-  if(sale.customer_id!=null)add(customer,'sale:'+sale.id,sale.completed_at&&sale.completed_at!=='null'?sale.completed_at:sale.created_at,'دين من مبيعة #'+String(sale.sale_number??''),Math.max(0,decimalSum([total,-(paid.get(sale.id)||0)])));
+   if(sale.customer_id!=null){const reduction=decimalSum([number(row.total),-(refunds.get(row.id)||0)]);if(reduction<-.00001)throw Error('مبلغ رد النقد أكبر من المرتجع؛ تعذر تقرير الدين');add(customer,'return:'+row.id,row.created_at,'تخفيض دين الزبون بمرتجع',-Math.max(0,reduction),false,{kind:'sales',id:sale.id,returnId:row.id});}}
+  if(sale.customer_id!=null)add(customer,'sale:'+sale.id,sale.completed_at&&sale.completed_at!=='null'?sale.completed_at:sale.created_at,'دين من مبيعة #'+String(sale.sale_number??''),Math.max(0,decimalSum([total,-(paid.get(sale.id)||0)])),false,{kind:'sales',id:sale.id});
  }
- const processedPurchases=new Set();
+ const processedPurchases=new Set(),purchaseReturns=new Map();
  for(const purchase of rows(source.purchases)){
   if(['draft','cancelled'].includes(purchase.status)||processedPurchases.has(id(purchase)))continue;processedPurchases.add(purchase.id);
-  const original=decimalSum([number(purchase.total),...rows(purchase.returns??[]).map(row=>number(row.total))]);
-  add(supplier,'purchase:'+purchase.id,purchase.purchased_at,'دين من فاتورة شراء'+(purchase.invoice_number?' #'+purchase.invoice_number:''),Math.max(0,decimalSum([original,-sum(purchase.payments??[],'amount'),-sum(purchase.credits??[],'amount')])));
+  const returned=rows(purchase.returns??[]);
+  for(const row of returned)purchaseReturns.set(id(row),{kind:'purchases',id:purchase.id,returnId:row.id});
+  const original=decimalSum([number(purchase.total),...returned.map(row=>number(row.total))]);
+  add(supplier,'purchase:'+purchase.id,purchase.purchased_at,'دين من فاتورة شراء'+(purchase.invoice_number?' #'+purchase.invoice_number:''),Math.max(0,decimalSum([original,-sum(purchase.payments??[],'amount'),-sum(purchase.credits??[],'amount')])),false,{kind:'purchases',id:purchase.id});
  }
  const groups=[['customer_collections',customer,'تسديد دين زبون',-1,true],['supplier_discounts',supplier,'تسديد دين مورد',-1,true],['debt_purchase_returns',supplier,'تخفيض دين المورد بمرتجع',-1,false],['supplier_old_debts',supplier,'تسجيل دين مورد سابق',1,false],['writeoffs',customer,'شطب دين زبون',-1,false],['discount_reversals',supplier,'عكس خصم من دين المورد',1,false]];
  for(const [group,target,label,sign,settlement] of groups)for(const row of rows(source[group])){
   const discount=group==='supplier_discounts'&&row.payment_kind==='discount',value=number(row[group==='debt_purchase_returns'?'debt_reduction':group==='discount_reversals'?'discount_reversal':'amount']??(group==='discount_reversals'?0:undefined)),title=discount?'خصم من دين المورد':label;
   const at=row.paid_at&&row.paid_at!=='null'?row.paid_at:row.created_at,key=group+':'+id(row);
-  add(target,key,at,title,sign*value,settlement&&!discount);
+  const operation=group==='debt_purchase_returns'||group==='discount_reversals'?purchaseReturns.get(row.id):null;
+  add(target,key,at,title,sign*value,settlement&&!discount,operation);
   if((group==='customer_collections'||group==='supplier_discounts'&&!discount||group==='supplier_old_debts')&&value!==0){const local=reportTimestamp(at);if(inside(local)&&!extraIds.has(key)){extraIds.add(key);extra.push({id:key,at:local,title,kind:target===customer?'ديون الزبائن':'ديون الموردين',amount:sign*value});}}
  }
  const expenseKinds=new Map(rows(source.expenses).map(row=>['expense:'+id(row),row.category==='daily_wage'?'اليوميات':'المصاريف']));

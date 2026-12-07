@@ -74,6 +74,7 @@ export function calculatePurchaseExpression(input,precision=2){
 }
 const targets=Object.freeze({
  quantity:Object.freeze({title:'حاسبة الكمية',action:'حساب الكمية',field:'الكمية'}),
- cost:Object.freeze({title:'حاسبة سعر الشراء',action:'حساب سعر الشراء',field:'السعر'})
+ cost:Object.freeze({title:'حاسبة سعر الشراء',action:'حساب سعر الشراء',field:'السعر'}),
+ price:Object.freeze({title:'حاسبة سعر البيع',action:'حساب سعر البيع',field:'السعر'})
 });
 export function purchaseCalculatorTarget(target){if(!Object.hasOwn(targets,target))throw invalid();return targets[target];}

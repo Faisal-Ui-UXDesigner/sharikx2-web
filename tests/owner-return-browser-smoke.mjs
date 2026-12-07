@@ -29,7 +29,7 @@ try{for(const engine of ['edge','webkit']){
   await page.locator('[data-go=history]').click();const full=page.locator('[data-owner-history]');await full.locator('input').waitFor();await full.locator('input').fill('زبون 1');
   await full.locator('[data-owner-operation]').filter({hasText:'مبيعة #1'}).first().click();await page.locator('[data-operation-return]').click();
   const sheet=page.locator('.op-sheet'),input=sheet.locator('[name="ret-si"]');await input.waitFor();
-  assert.equal(await sheet.locator('[name=account]').count(),unpaid?0:1);
+  assert.equal(await sheet.locator('[name=account]:checked').count(),unpaid?0:1);
   if(unpaid)assert.match(await sheet.innerText(),/دون رد مبلغ من أي حساب/);
   await sheet.locator('[data-sheet-action="0"]').click();assert.match(await sheet.locator('[data-sheet-error]').innerText(),/صنف واحد/);
   await input.fill('0.506');assert.match(await sheet.locator('[data-sheet-error]').innerText(),/أكثر من المتاح/);assert.equal(await sheet.locator('[data-return-refund]').innerText(),'—');

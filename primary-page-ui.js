@@ -8,13 +8,13 @@ const pages=[
 ];
 export const MAIN_PAGES=Object.freeze(pages.map(Object.freeze));
 
-export function primaryHeading(title,headerClass){
- return `<header class="${headerClass} primary-heading"><h1 class="primary-page-title">${escape(title)}</h1><div class="primary-heading-actions" data-heading-actions></div></header>`;
+export function primaryHeading(title,headerClass,actions=''){
+ return `<header class="${headerClass} primary-heading"><h1 class="primary-page-title">${escape(title)}</h1><div class="primary-heading-actions" data-heading-actions>${actions}</div></header>`;
 }
 
-export function primaryNavigation({screen,owner=false}){
+export function primaryNavigation({screen,owner=false,viewer=false}){
  const routes=owner?{products:'goods',partners:'profits'}:{};
- return `<nav class="primary-navigation${owner?' op-nav':''}" aria-label="التنقل الرئيسي">${MAIN_PAGES.map(([id,title,symbol])=>{
+ return `<nav class="primary-navigation${owner?' op-nav':''}" aria-label="التنقل الرئيسي">${MAIN_PAGES.filter(([id])=>!viewer||id!=='cashier').map(([id,title,symbol])=>{
   const route=routes[id]||id,active=route===screen||owner&&id==='products'&&screen==='inventory';
   return `<button type="button" ${owner?'data-nav':'data-page'}="${route}" class="${active?(owner?'on':'selected'):''}${id==='cashier'?' cashier-nav':''}" aria-label="${title}" aria-current="${active?'page':'false'}"><span class="nav-icon">${icon(symbol)}</span><span class="nav-label">${title}</span></button>`;
  }).join('')}</nav>`;

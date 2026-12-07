@@ -1,4 +1,4 @@
-import {renderNativeReports} from './native-report-ui.js';
+import {openReportMovement,renderNativeReports} from './native-report-ui.js';
 import {escape, money} from './ui.js';
 import {icon} from './icons.js';
 import {listSkeleton} from './primary-page-ui.js';
@@ -34,8 +34,8 @@ function summaryMarkup(report) {
   return `<section class="panel report-summary"><h2>إحصائيات التقرير</h2><p class="muted report-caption"><bdi dir="ltr">${escape(p.from)}</bdi>${p.range ? ` <span>إلى</span> <bdi dir="ltr">${escape(p.to)}</bdi>` : ''}</p><div class="report-metrics">${metric('المبيعات بعد المرتجعات', money(s.sales))}${metric('المشتريات بعد المرتجعات', money(s.purchases))}${expense('مصاريف', s.expenses)}${expense('اليوميات', s.wages)}${metric('ديون زبائن نشأت في الفترة', `<span data-customer-debt>${money(report.debts.customer)}</span>`, 'negative')}${metric('ديون موردين نشأت في الفترة', `<span data-supplier-debt>${money(report.debts.supplier)}</span>`, 'negative')}${s.writeoffs>0?expense('خسائر شطب الديون',s.writeoffs):''}${metric('صافي الربح', money(s.net), `report-net ${s.net >= 0 ? 'positive' : 'negative'}`)}</div><p class="muted small report-equation">الربح = المبيعات − تكلفة الأصناف المباعة − المصاريف − اليوميات − خسائر شطب الديون.${s.supplierDiscounts!==0?' يشمل صافي خصومات الموردين وعكسها عند الإرجاع.':''} المرتجعات بتاريخ الإرجاع. الديون هي الناشئة وقت الفاتورة وليست الرصيد الحالي.</p></section>`;
 }
 
-function movementMarkup(row) {
-  return `<article class="panel report-operation" data-report-operation><h3>${escape(row.title)}</h3><p class="muted small"><bdi dir="ltr">${escape(row.at)}</bdi></p><strong class="${row.amount<0?'negative':''}">${money(row.amount)}</strong></article>`;
+function movementMarkup(row,index) {
+  return `<button type="button" class="panel report-operation" data-report-operation="${index}"><h3>${escape(row.title)}</h3><p class="muted small"><bdi dir="ltr">${escape(row.at)}</bdi></p><strong class="${row.amount<0?'negative':''}">${money(row.amount)}</strong></button>`;
 }
 
 export async function renderReports({api, project, container, state, isCurrent = () => true, onAccounts, onPlans, headingActions}) {
@@ -95,10 +95,14 @@ export async function renderReports({api, project, container, state, isCurrent =
       const next=()=>{
         if(!current())return;
         const until=Math.min(report.rows.length,offset+50);
-        list.insertAdjacentHTML('beforeend',report.rows.slice(offset,until).map(movementMarkup).join(''));
+        list.insertAdjacentHTML('beforeend',report.rows.slice(offset,until).map((row,index)=>movementMarkup(row,offset+index)).join(''));
         offset=until;more.hidden=offset>=report.rows.length;
       };
       if(!report.rows.length)list.innerHTML='<p class="muted">لا توجد عمليات مؤكدة ضمن التاريخ والنوع المحددين.</p>';
+      list.onclick=event=>{
+        const button=event.target.closest('[data-report-operation]');
+        if(button&&current())openReportMovement({api,projectId:project.id,container,row:report.rows[Number(button.dataset.reportOperation)],isCurrent:current});
+      };
       more.onclick=next;next();
     } catch (error) {
       if (!current()) return;

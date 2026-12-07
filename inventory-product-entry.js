@@ -1,4 +1,4 @@
-export const INVENTORY_UNITS=Object.freeze(['قطعة','كرتونة','صندوق','كيس','عبوة','باكيت','كغم','غرام','لتر','مل','متر']);
+export const INVENTORY_UNITS=Object.freeze(['قطعة','علبة','كرتونة','صندوق','كيس','عبوة','باكيت','كغ','كغم','غرام','لتر','مل','متر']);
 export const CUSTOM_INVENTORY_UNIT='__OTHER__';
 export function inventoryUnitChoice(value='قطعة'){
  const unit=String(value).trim();
@@ -25,6 +25,6 @@ export function inventoryProductEntry({product=null,entryMode='manual',barcode='
 export function entryBarcode(entry,value,manualFallback){
  if(!entry.barcodeEditable)return entry.barcode;
  const entered=String(value??'').trim();if(entered)return entered;
- if(typeof manualFallback!=='string'||!/^MANUAL-\d+$/.test(manualFallback))throw new Error('تعذر توليد باركود الصنف اليدوي');
+ if(typeof manualFallback!=='string'||!(/^(?:MANUAL-\d+|manual-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/).test(manualFallback))throw new Error('تعذر توليد باركود الصنف اليدوي');
  return manualFallback;
 }

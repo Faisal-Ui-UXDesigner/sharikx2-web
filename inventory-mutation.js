@@ -4,6 +4,8 @@ import {inventoryProductEntry,entryBarcode,inventoryUnitChoice,changeInventoryUn
 import {inventoryProductForm} from './inventory-product-form.js';
 import {inventoryCategoryChoice,changeInventoryCategoryChoice,selectedInventoryCategory,inventoryChoiceRows} from './inventory-choice.js';
 import {openInventoryChoice} from './inventory-choice-ui.js';
+import {purchaseCalculatorButton,openPurchaseCalculator} from './purchase-calculator-ui.js';
+import {number as ownerDecimal} from './owner-path-store.js';
 const editors=new WeakMap();
 export function productPayload(projectId,values,{id=null,allowUncategorized=false}={}){
  const name=String(values.name||'').trim(),barcode=String(values.barcode||'').trim(),category=String(values.category||'').trim(),unit=String(values.unit||'').trim();
@@ -41,14 +43,15 @@ export function productEditorValues(product){
  };
 }
 
-export function openProductEditor({api,projectId,mode,product=null,rows=[],onSaved,isCurrent=()=>true,categoryOptions=[],categoryLabels={},container=null,entryMode='manual',initialBarcode='',authorizeCreate=()=>true,metadataOnly=false}){
+export function openProductEditor({api,projectId,mode,product=null,rows=[],onSaved,isCurrent=()=>true,categoryOptions=[],categoryLabels={},container=null,entryMode='manual',initialBarcode='',authorizeCreate=()=>true,metadataOnly=false,saveNew,beforeWrite}){
  if(mode!=='owner')throw new Error('المشروع للمشاهدة فقط');
  container??=document.body;
  if(!isCurrent()||!container.isConnected)return null;
  const existing=editors.get(container);if(existing?.isConnected){existing.focus();return existing;}
  const entry=inventoryProductEntry({product,entryMode,barcode:initialBarcode});
  const d=document.createElement('dialog');d.className='inventory-editor';
- d.innerHTML=inventoryProductForm({editing:!!product});
+ if(metadataOnly)d.classList.add('owner-inventory-editor');
+ d.innerHTML=inventoryProductForm({editing:!!product,ownerCatalog:metadataOnly});
  container.append(d);editors.set(container,d);d.showModal();
  const f=d.querySelector('form'),error=f.querySelector('[role=alert]'),button=f.querySelector('button.primary');
  const current=()=>d.isConnected&&container.isConnected&&isCurrent();
@@ -57,7 +60,7 @@ export function openProductEditor({api,projectId,mode,product=null,rows=[],onSav
  const normalized=productEditorValues(product);
  for(const key of ['name','barcode','category','unit','piecesPerUnit','salePrice','lowStock','notes'])if(normalized[key]!=null)f.elements[key].value=normalized[key];
  f.elements.barcode.value=entry.barcode;f.elements.barcode.readOnly=!entry.barcodeEditable;f.elements.barcode.required=!entry.barcodeOptional;
- if(metadataOnly){
+ if(product&&metadataOnly){
   f.elements.barcode.readOnly=true;
   d.querySelector('[data-camera-scan]').hidden=true;
   d.querySelector('[data-choose-unit]').disabled=true;
@@ -84,7 +87,11 @@ export function openProductEditor({api,projectId,mode,product=null,rows=[],onSav
  if(Number(normalized.lowStock||0)===0)f.elements.lowStock.value='';
  let saving=false;
  const creationId=product?null:crypto.randomUUID();
- const manualFallback='MANUAL-'+Date.now();
+ const manualFallback=saveNew?`manual-${creationId}`:'MANUAL-'+Date.now();
+ if(metadataOnly)purchaseCalculatorButton(f.elements.salePrice,'price',(_,input)=>openPurchaseCalculator({
+  owner:d,target:'price',value:input.value,precision:product?4:2,isCurrent:()=>current()&&!saving,
+  onApply:value=>{input.value=String(value);input.dispatchEvent(new Event('input',{bubbles:true}));}
+ }));
  const close=()=>{if(!saving&&!activePicker?.isConnected)d.remove();};
  d.querySelector('[data-close]').onclick=close;
  d.addEventListener('cancel',event=>{event.preventDefault();close();});
@@ -92,9 +99,16 @@ export function openProductEditor({api,projectId,mode,product=null,rows=[],onSav
   event.preventDefault();
   if(saving||activePicker?.isConnected||!current())return;
   error.textContent='';
+  let result;
   try{
    const values=Object.fromEntries(new FormData(f));
    values.barcode=entryBarcode(entry,values.barcode,manualFallback);values.piecesPerUnit=entry.piecesPerUnit;
+   if(metadataOnly){
+    try{values.salePrice=ownerDecimal(values.salePrice,product?4:2,'1000000000000');}
+    catch{throw Error('أدخل سعر البيع المتوقع بصورة صحيحة.');}
+    try{values.lowStock=ownerDecimal(values.lowStock,3,'100000000000',true);}
+    catch{throw Error('أدخل حد تنبيه صالحًا حتى ثلاث منازل عشرية.');}
+   }
    values.category=selectedInventoryCategory(category);
    values.unit=selectedInventoryUnit(unit);
    assertUniqueBarcode(rows,values.barcode,product?.id);
@@ -105,8 +119,11 @@ export function openProductEditor({api,projectId,mode,product=null,rows=[],onSav
    button.disabled=true;d.querySelector('[data-close]').disabled=true;
    if(product&&metadataOnly){
     const {name,category,notes,default_sale_price,low_stock_level}=payload;
-    await api.updateProduct(product.id,{name,category,notes,default_sale_price,low_stock_level},{activeOnly:true,projectId});
+    await beforeWrite?.(current);
+    if(!current())return;
+    result=await api.updateProduct(product.id,{name,category,notes,default_sale_price,low_stock_level},{activeOnly:true,projectId});
    }else if(product)await api.updateProduct(product.id,payload);
+   else if(saveNew)result=await saveNew({...payload,id:creationId},current);
    else await api.createProduct({...payload,id:creationId});
   }catch(e){
    if(current())error.textContent=e.message||'تعذر حفظ الصنف';
@@ -118,7 +135,7 @@ export function openProductEditor({api,projectId,mode,product=null,rows=[],onSav
    d.querySelector('[data-close]').disabled=false;
   }
   const notify=current();close();
-  if(notify)onSaved?.();
+  if(notify)onSaved?.(result);
  };
  return d;
 }

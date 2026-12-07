@@ -571,3 +571,11 @@
 /* SharikX2 soft theme (2026-11-06): one accent only — legacy colorful tile icons rendered monochrome. */
 img[src*="_colorful.png"]{filter:grayscale(1) contrast(1.15) brightness(.85)}
 [data-theme=dark] img[src*="_colorful.png"]{filter:grayscale(1) invert(1) brightness(1.1)}
+
+.native-app .viewer-project{display:flex;align-items:center;justify-content:space-between;gap:12px;color:var(--muted);margin:0 0 12px}
+.native-app .viewer-project .badge{margin:0;flex:none}
+.native-app .viewer-overview h2{margin:0 0 12px}
+.native-app .viewer-overview summary{cursor:pointer}
+.native-app .viewer-overview details[open] summary{margin-bottom:8px}
+.native-app .viewer-profit-row{width:100%;margin-bottom:6px;text-align:start}
+.native-app .viewer-debt-links{margin-top:12px}

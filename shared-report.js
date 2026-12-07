@@ -27,10 +27,10 @@ export function sharedReport(source,selectedPeriod,type='الجميع'){
  const terms=Object.fromEntries(['sales','purchases','cost','expenses','wages','writeoffs','supplierDiscounts','customerDebt','supplierDebt'].map(key=>[key,[]]));
  const movements=[],parents=new Set(),seen=new Set();
  const unique=(kind,row)=>{const id=kind+':'+identity(row);if(parents.has(id))return false;parents.add(id);return true;};
- const add=(id,date,title,kind,value)=>{
+ const add=(id,date,title,kind,value,operation=null)=>{
   const at=reportTimestamp(date),day=at.slice(0,10);
   if(day<period.from||day>period.to||seen.has(id))return false;
-  seen.add(id);movements.push(Object.freeze({id,at,title,kind,amount:value}));return true;
+  seen.add(id);movements.push(Object.freeze({id,at,title,kind,amount:value,...(operation&&{operation:Object.freeze(operation)})}));return true;
  };
  for(const sale of rows(source.sales)){
   if(['pending','cancelled'].includes(sale.status)||!unique('sale',sale))continue;
@@ -40,11 +40,11 @@ export function sharedReport(source,selectedPeriod,type='الجميع'){
    if(total>0&&!items.length)throw Error('تفاصيل تكلفة المرتجع غير متاحة');
    const cost=decimalSum(items.map(item=>amount(item.cost_amount)));
    totals.push(total);costs.push(cost);
-   if(add('sale_return:'+identity(returned),returned.created_at,'مرتجع مبيعة','المبيعات',-total)){terms.sales.push(-total);terms.cost.push(-cost);}
+   if(add('sale_return:'+identity(returned),returned.created_at,'مرتجع مبيعة','المبيعات',-total,{kind:'sales',id:sale.id,returnId:returned.id})){terms.sales.push(-total);terms.cost.push(-cost);}
   }
   const total=decimalSum(totals),cost=decimalSum(costs);
   const completed=sale.completed_at&&sale.completed_at!=='null'?sale.completed_at:sale.created_at;
-  if(add('sale:'+sale.id,completed,'مبيعة #'+String(sale.sale_number??''),'المبيعات',total)){
+  if(add('sale:'+sale.id,completed,'مبيعة #'+String(sale.sale_number??''),'المبيعات',total,{kind:'sales',id:sale.id})){
    terms.sales.push(total);terms.cost.push(cost);
    if(sale.customer_id!=null&&sale.payment_account_id==null)terms.customerDebt.push(total);
   }
@@ -54,10 +54,10 @@ export function sharedReport(source,selectedPeriod,type='الجميع'){
   const totals=[amount(purchase.total)];
   for(const returned of rows(purchase.returns??[])){
    const total=amount(returned.total);totals.push(total);
-   if(add('purchase_return:'+identity(returned),returned.created_at,'مرتجع شراء','المشتريات',-total))terms.purchases.push(-total);
+   if(add('purchase_return:'+identity(returned),returned.created_at,'مرتجع شراء','المشتريات',-total,{kind:'purchases',id:purchase.id,returnId:returned.id}))terms.purchases.push(-total);
   }
   const total=decimalSum(totals);
-  if(add('purchase:'+purchase.id,purchase.purchased_at,'فاتورة شراء #'+String(purchase.invoice_number??''),'المشتريات',total)){
+  if(add('purchase:'+purchase.id,purchase.purchased_at,'فاتورة شراء #'+String(purchase.invoice_number??''),'المشتريات',total,{kind:'purchases',id:purchase.id})){
    terms.purchases.push(total);
    terms.supplierDebt.push(Math.max(0,decimalSum([total,-sum(rows(purchase.payments??[])),-sum(rows(purchase.credits??[]))])));
   }
@@ -65,7 +65,7 @@ export function sharedReport(source,selectedPeriod,type='الجميع'){
  for(const expense of rows(source.expenses)){
   if(!unique('expense',expense))continue;
   const total=amount(expense.amount),wage=expense.category==='daily_wage';
-  if(add('expense:'+expense.id,expense.occurred_at,(wage?'يومية: ':'مصروف: ')+String(expense.description??''),'متفرقات',total))terms[wage?'wages':'expenses'].push(total);
+  if(add('expense:'+expense.id,expense.occurred_at,(wage?'يومية: ':'مصروف: ')+String(expense.description??''),'متفرقات',total,{kind:'expenses',id:expense.id}))terms[wage?'wages':'expenses'].push(total);
  }
  for(const loss of rows(source.writeoffs)){
   if(!unique('writeoff',loss))continue;

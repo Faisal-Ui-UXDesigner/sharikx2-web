@@ -17,11 +17,20 @@ try{for(const engine of ['edge','webkit']){
   await page.goto(preview.origin+'/styles.css');await page.setContent('<html dir="rtl" lang="ar"><head><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/native-layout.css"><link rel="stylesheet" href="/owner-path.css"><link rel="stylesheet" href="/shared-chrome.css"></head><body><main id="app"></main></body></html>');
   await page.evaluate(async({source,state})=>{
    const {mountOwnerPath}=await import('/owner-path-ui.js'),{createThemeController}=await import('/theme.js');window.theme=createThemeController({document});
-   window.source=source;window.state={...state,return_bridge:1};window.beforeSource=JSON.stringify(source);window.calls=[];window.failPurchase=false;window.holdPurchase=false;
-   const api={config:{url:'https://fixture.invalid'},request:async()=>[],rpc:async(name,p)=>{calls.push({name,p:structuredClone(p)});if(name==='claim_sharikx2_device_control_v1')return {is_active:true};if(name==='sharikx2_owner_path_v1'&&p.p_action==='state')return structuredClone(window.state);throw Error('Unexpected financial RPC');},
+   window.source=source;window.state={...state,return_bridge:1};window.beforeSource=JSON.stringify(source);window.calls=[];window.receiptReads=[];window.failPurchase=false;window.holdPurchase=false;
+   source.purchases[0].receipt_path='22222222-2222-4222-8222-222222222222/'+state.project_id+'/purchase-invoices/history.png';
+   window.beforeSource=JSON.stringify(source);
+   const api={config:{url:'https://fixture.invalid'},receiptBlob:async({kind,path,projectId})=>{
+    receiptReads.push({kind,path,projectId});
+    return new Blob([Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2m0AAAAASUVORK5CYII='),ch=>ch.charCodeAt(0))],{type:'image/png'});
+   },request:async()=>[],rpc:async(name,p)=>{calls.push({name,p:structuredClone(p)});if(name==='claim_sharikx2_device_control_v1')return {is_active:true};if(name==='sharikx2_owner_path_v1'&&p.p_action==='state')return structuredClone(window.state);throw Error('Unexpected financial RPC');},
     allRows:async(table,id,select,filters)=>{if(id!==window.state.project_id)throw Error('Foreign scope');if(table==='purchases'&&failPurchase)throw Error('تعذر تحميل المشتريات');return structuredClone(table==='account_movements'?source.payments:source[table]||[]);},
     sale:async(project,id)=>structuredClone(source.detail),
     rows:async(table,id,select,offset,filters)=>{if(holdPurchase)await new Promise(resolve=>window.releasePurchase=resolve);return structuredClone(source.purchases);}
+   };
+   window.openLinkedReturn=async()=>{
+    const {openReportMovement}=await import('/native-report-ui.js');
+    openReportMovement({api,projectId:state.project_id,container:document.querySelector('#app'),isCurrent:()=>true,row:{title:'مرتجع مبيعة',kind:'المبيعات',amount:-0.5,at:'2026-11-06',operation:{kind:'sales',id:'sale-0',returnId:'r'}}});
    };
    window.dispose=mountOwnerPath({app:document.querySelector('#app'),api,project:{id:state.project_id,name:'محل الاختبار',currency:'ILS'},notice:()=>{},onExit:()=>{}});
   },{source:historyFixture(),state:ownerState()});
@@ -32,6 +41,10 @@ try{for(const engine of ['edge','webkit']){
   await full.locator('input').fill('كهرباء');await full.locator('[data-owner-operation]').click();await page.locator('.expense-details-dialog').waitFor();assert.equal(await page.locator('.expense-details-dialog [data-edit],.expense-details-dialog [data-delete],.expense-details-dialog [data-attach-receipt]').count(),0);await page.keyboard.press('Escape');
   await full.locator('input').fill('77');await full.locator('[data-owner-operation]').click();await page.locator('.owner-operation-dialog h3').first().waitFor();
   assert.match(await page.locator('[data-operation-body]').innerText(),/1\.005/);assert.match(await page.locator('[data-operation-body]').innerText(),/0\.125/);assert.match(await page.locator('[data-operation-body]').innerText(),/ليست المتبقي الحالي/);assert.equal(await page.locator('[data-operation-return]').isVisible(),false);
+  await page.locator('[data-open-receipt]').click();
+  await page.waitForFunction(()=>receiptReads.length===1);
+  assert.deepEqual(await page.evaluate(()=>receiptReads.map(row=>row.kind)),['purchase']);
+  await page.locator('[data-receipt-close]').click();
   await mkdir(new URL('screenshots/owner-history/',import.meta.url),{recursive:true});
   for(const mode of ['light','dark']){
    await page.evaluate(value=>theme.set(value),mode);
@@ -45,6 +58,13 @@ try{for(const engine of ['edge','webkit']){
   await page.evaluate(()=>failPurchase=false);await page.locator('[data-owner-history-retry]').click();await full.locator('[data-owner-operation]').first().waitFor();
   // Close an in-flight detail request; late data must not recreate the dialog.
   await page.evaluate(()=>holdPurchase=true);await full.locator('input').fill('77');await full.locator('[data-owner-operation]').click();await page.waitForFunction(()=>typeof releasePurchase==='function');await page.locator('.owner-operation-dialog [data-close]').click();await page.evaluate(async()=>{releasePurchase();await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));});assert.equal(await page.locator('.owner-operation-dialog').count(),0);
+  await page.evaluate(()=>openLinkedReturn());
+  await page.locator('[data-open-record]').click();
+  await page.locator('[data-selected-return]').waitFor();
+  assert.match(await page.locator('[data-selected-return]').innerText(),/0\.5/);
+  assert.equal(await page.locator('[data-operation-return]').isVisible(),false);
+  await page.locator('.owner-operation-dialog [data-close]').click();
+  await page.locator('[data-close-movement]').click();
   assert.equal(await page.evaluate(()=>JSON.stringify(source)===beforeSource),true);assert.equal(await page.evaluate(()=>calls.every(call=>call.name==='claim_sharikx2_device_control_v1'||call.p.p_action==='state')),true);assert.deepEqual(errors,[]);
   console.log(`PASS ${engine}: actual owner cashier/history search and complete-source paging, expense read-only, sale payments/refunds and existing return-form handoff without save, historical purchase cost/debt labels, no partial feed on failure/retry or late dialog, light/dark 320/390/1440; synthetic only`);
  }finally{await browser.close();}

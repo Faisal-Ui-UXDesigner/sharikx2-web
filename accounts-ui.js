@@ -2,6 +2,7 @@ import {escape,money} from './ui.js';
 import {loadFinancialAccounts,movementsForAccount,statementText} from './statement.js';
 import {renderHomeStatistics} from './home-statistics-ui.js';
 import {renderHomeFinancial} from './home-financial-ui.js';
+import {renderViewerOverview} from './viewer-overview-ui.js';
 
 const metric=(title,value)=>`<span>${escape(title)}<br><b class="${Number(value)<0?'negative':''}">${money(value,2)}</b></span>`;
 const movement=row=>`<article class="panel row"><span>${escape(row.accountName)} • ${escape(row.typeName)}${row.date?` • <bdi dir="ltr">${escape(row.date)}</bdi>`:''}</span><b dir="ltr" class="${row.incoming?'positive':'negative'}">${row.incoming?'+':'−'}${money(row.amount,2)}</b></article>`;
@@ -86,6 +87,11 @@ export async function renderFinancialAccounts({api,project,container,isCurrent,p
   container.append(daily,financial,details);
   let valueDialog=null;
   renderHomeFinancial({summary:s,projectId:project.id,container:financial,accountButtons,mode,onTransfer,isCurrent:current,onDetails:value=>{if(valueDialog?.isConnected){valueDialog.focus();return;}valueDialog=openReadDialog(container,'الموجود في المشروع',`<div class="home-value-details">${[['السيولة',value.liquidity],['ديون الزبائن',value.customerDebt],['البضاعة بسعر الشراء',value.inventoryCost],['ديون الموردين',-value.supplierDebt],['صافي قيمة المشروع',value.netProjectValue]].map(([title,amount])=>`<div class="row"><span>${escape(title)}</span><b class="${amount<0?'negative':''}">${money(amount,2)}</b></div>`).join('')}</div><p class="muted small">السيولة + ديون الزبائن + قيمة البضاعة بسعر الشراء − ديون الموردين. القيمة المعروضة من الملخص المؤكد، دون إضافة أي رصيد مرتين.</p>`);}});
+  if(mode==='viewer'){
+   const overview=document.createElement('section');
+   financial.after(overview);
+   renderViewerOverview({api,project,container:overview,isCurrent:current});
+  }
   await renderHomeStatistics({api,projectId:project.id,summary:s,container:daily,isCurrent:current});
  }
 }

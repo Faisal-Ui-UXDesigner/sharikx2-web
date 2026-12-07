@@ -1,4 +1,7 @@
 import {approvalDetails,approvalNumber} from './owner-approval-history.js';
+import {writeApprovalXlsx} from './approval-xlsx.js';
+import {auditInstant} from './date-display.js';
+import {palestineDate} from './financial.js';
 
 const xml=value=>String(value??'').replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g,'�').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
 const text=value=>({value,type:'String'}),numeric=value=>({value:approvalNumber(value),type:'Number'});
@@ -7,7 +10,7 @@ const rows=value=>{if(!Array.isArray(value))throw Error('تفاصيل التصد
 const fields=spec=>spec.split('|').map(column=>column.split(':'));
 // Identical saved fields/order to Android OwnerApprovalWorkbook. No live reads,
 // derived profit, current partner-name substitution, or legacy allocation engine.
-export function ownerApprovalWorkbook(event,{projectId,currency}){
+function approvalSheets(event,{projectId,currency}){
  const details=approvalDetails(event),saved=details.event,snapshot=saved.snapshot,result=snapshot.result,sheets=[];
  if(saved.project_id!=null&&saved.project_id!==projectId)throw Error('الاعتماد لا يخص المحل الحالي');
  const sheet=(name,data)=>sheets.push({name,rows:data});
@@ -51,6 +54,34 @@ export function ownerApprovalWorkbook(event,{projectId,currency}){
   if(snapshot.debt_actions!=null)table('إجراءات الديون',snapshot.debt_actions,fields('created_at:الوقت|kind:الإجراء|from_name:من الزبون|to_name:إلى الزبون|amount:المبلغ:number|reason:السبب'));
   sheet('مصدر الحسابات',[pair('مصدر القيم','لقطة محفوظة مع الاعتماد، وليست استعلاماً عن البيانات الحالية.'),pair('النتائج المالية','خطة ونتيجة الخادم؛ لا تطبق معادلات توزيع النظام القديم على المشاريع الجديدة.'),pair('التفاصيل اليومية','سجل تفصيلي للقيم المحفوظة وليس إعادة احتساب أرباح يومية. المبيعات تعرض قيمتها عند اللقطة بعد أي مرتجع سابق.'),pair('الأرقام الناقصة','غير محفوظ تعني أن الحقل غير موجود؛ لا تعني صفراً.')]);
  }
+ return {saved,sheets,details};
+}
+
+export function ownerApprovalWorkbook(event,options){
+ const {saved,sheets}=approvalSheets(event,options);
  const content='<?xml version="1.0" encoding="UTF-8"?><?mso-application progid="Excel.Sheet"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"><Styles><Style ss:ID="Default"><Alignment ss:Vertical="Center" ss:WrapText="1"/><Font ss:FontName="Calibri" ss:Size="11"/></Style></Styles>'+sheets.map(sheet=>`<Worksheet ss:Name="${xml(sheet.name)}"><Table>${sheet.rows.map(row=>'<Row>'+row.map(cell=>`<Cell><Data ss:Type="${cell.type}">${xml(cell.value)}</Data></Cell>`).join('')+'</Row>').join('')}</Table><WorksheetOptions xmlns="urn:schemas-microsoft-com:office:excel"><DisplayRightToLeft/><DoNotDisplayGridlines/></WorksheetOptions></Worksheet>`).join('')+'</Workbook>';
  return Object.freeze({content,type:'application/vnd.ms-excel',filename:`SharikX2-approval-${saved.request_id.replace(/[^a-zA-Z0-9_-]/g,'_').slice(0,80)}.xls`,sheetNames:Object.freeze(sheets.map(sheet=>sheet.name))});
+}
+
+export function ownerApprovalResultWorkbook(event,{projectId,currency,projectName}){
+ const {saved,sheets,details}=approvalSheets(event,{projectId,currency});
+ const {result,export_data:source}=saved.snapshot;
+ const unknown='غير محفوظ';
+ const summary=[
+  [text('نتيجة الفترة'),text('اعتماد الحسابات')],
+  pair('المحل',projectName||unknown),pair('العملة',currency),
+  pair('الفترة من',source?source.previous_cutoff_at??'من بداية التسجيل':unknown),
+  pair('الفترة حتى',details.cutoff??unknown),pair('تاريخ الاعتماد',details.at),
+  ...[['gross_profit','صافي نتيجة الفترة'],['retained_change','حصة المحل من نتيجة الفترة'],['reserved_profit','الأرباح المحجوزة'],['retained','حصة المحل المتجمعة'],['net_value','صافي قيمة المشروع عند الاعتماد']].map(([key,label])=>[text(label),result[key]==null?text(unknown):numeric(result[key])])
+ ];
+ const keys=['profit_change','prior_profit','capital','loan_payable','cash_debt','loss_debt','reserved_profit'];
+ const partners=[
+  ['الشريك','تغيّر ربحه المعتمد','الأرباح المعتمدة غير المسحوبة','رأس المال','له على المحل','دين نقدي','دين الخسارة','الربح المحجوز'].map(text),
+  ...details.partners.map((partner,index)=>[text(partner.name),...keys.map(key=>result.partners[index][key]==null?text(unknown):numeric(result.partners[index][key]))])
+ ];
+ const resultSheets=[{name:'نتيجة الفترة',rows:summary},{name:'حسابات الشركاء',rows:partners},...sheets.slice(3)];
+ const name=String(projectName??'').replace(/[\\/:*?"<>|\x00-\x1f]/g,' ').trim();
+ const safeName=Array.from(name).slice(0,60).join('');
+ const day=palestineDate(auditInstant(details.at));
+ return {content:writeApprovalXlsx(resultSheets,xml),type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',filename:`اعتماد الحسابات${safeName?' - '+safeName:''} - ${day}.xlsx`};
 }

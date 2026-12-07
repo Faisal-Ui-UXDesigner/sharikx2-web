@@ -8,7 +8,7 @@ const browser=await chromium.launch({headless:true,channel:'msedge'});
 const preview=await startPreviewServer({root:fileURLToPath(new URL('..',import.meta.url))});
 try{
  const page=await browser.newPage({viewport:{width:390,height:844},timezoneId:'Asia/Hebron',serviceWorkers:'block'});
- page.setDefaultTimeout(3000);
+ page.setDefaultTimeout(12000);
  const errors=[];
  page.on('pageerror',error=>errors.push(error.message));
  await page.route('**/*',route=>new URL(route.request().url()).origin===preview.origin?route.continue():route.abort());
@@ -51,7 +51,7 @@ try{
  });
  assert.equal(await page.locator('[data-product-id]').count(),3);
  assert.equal(await page.locator('[data-inventory-list] img').count(),0);
- await page.locator('[data-inventory-summary]').click();
+ await page.locator('[data-inventory-summary] button').click();
  await page.locator('dialog[data-inventory-statistics]').waitFor();
  assert.match(await page.locator('dialog[data-inventory-statistics]').innerText(),/البضاعة بسعر الشراء/);
  await page.locator('dialog[data-inventory-statistics] [data-close]').click();

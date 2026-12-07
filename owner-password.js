@@ -16,10 +16,11 @@ export function passwordFailure(error){
  if(error?.notDispatched===true)return Object.freeze({uncertain:false,message:'لم يُرسل طلب التغيير؛ تحقق من صلاحية المالك والجهاز المتحكم ثم حاول مجددًا.'});
  return Object.freeze({uncertain:true,message:'تعذر تأكيد نتيجة التغيير. لن نعيد الطلب تلقائيًا. تحقق من كلمة المرور عند الدخول القادم قبل محاولة تغيير أخرى.'});
 }
-export async function changeOwnerPassword(api,projectId,current,next,confirmation){
+export async function changeOwnerPassword(api,projectId,current,next,confirmation,ownerPathDevice){
  const payload=ownerPasswordPayload(projectId,current,next,confirmation);
- if(api.deviceContext?.mode!=='owner'||api.deviceContext.projectId!==projectId)throw Object.assign(Error('OWNER_REQUIRED'),{notDispatched:true});
- const result=await api.request('/rest/v1/rpc/change_sharikx2_owner_password_v1',{method:'POST',cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',body:JSON.stringify(payload)});
+ const context=api.deviceContext||ownerPathDevice;
+ if(context?.mode!=='owner'||context.projectId!==projectId)throw Object.assign(Error('OWNER_REQUIRED'),{notDispatched:true});
+ const result=await api.request('/rest/v1/rpc/change_sharikx2_owner_password_v1',{method:'POST',cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',body:JSON.stringify(payload)},ownerPathDevice);
  if(result?.status!=='changed')throw Error('PASSWORD_CHANGE_UNCONFIRMED');
  // No password, password hash, journal, automatic sign-in or session replacement.
  return Object.freeze({status:'changed'});

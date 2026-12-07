@@ -3,7 +3,7 @@ import {fileURLToPath} from 'node:url';
 import {mkdir} from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import {startPreviewServer} from '../scripts/preview-server.mjs';
-import {ownerState,projectId} from './owner-approval-fixture.mjs';
+import {ownerState,approvalFixture} from './owner-approval-fixture.mjs';
 const {chromium,webkit}=createRequire(import.meta.url)('C:/Users/HP/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
 const preview=await startPreviewServer({root:fileURLToPath(new URL('..',import.meta.url))});
 try{for(const engine of ['edge','webkit']){
@@ -14,14 +14,24 @@ try{for(const engine of ['edge','webkit']){
   await page.route('**/*',route=>new URL(route.request().url()).origin===preview.origin?route.continue():route.abort());
   await page.clock.setFixedTime(new Date('2026-11-06T12:00:00Z'));
   await page.goto(preview.origin+'/styles.css');await page.setContent('<html dir="rtl" lang="ar"><head><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/owner-path.css"></head><body><div id="app"></div></body></html>');
+  const initial=ownerState();initial.testApproval=approvalFixture();
   await page.evaluate(async state=>{
    const {mountOwnerPath}=await import('/owner-path-ui.js');const {createThemeController}=await import('/theme.js');window.theme=createThemeController({document});
+   const approval=state.testApproval;delete state.testApproval;
    window.source=state;window.original=JSON.stringify(source);window.calls=[];window.failDaily=false;window.holdDaily=false;window.shares=[];
    Object.defineProperty(navigator,'share',{configurable:true,value:async value=>shares.push(value)});
    window.api={config:{url:'https://fixture.invalid'},request:async()=>[],rpc:async(name,p)=>{
     calls.push({name,p:structuredClone(p)});
     if(name==='claim_sharikx2_device_control_v1')return {is_active:true};
     if(name==='sharikx2_owner_path_v1'&&p.p_action==='state')return structuredClone(source);
+    if(name==='sharikx2_owner_path_v1'&&p.p_action==='prepare_finance'){
+     return {project_id:source.project_id,accounting_version:2,request_id:p.p_payload.request_id,review_token:'a'.repeat(64),kind:'approve',cutoff_at:approval.occurred_at,plan:{...approval.snapshot.review.plan,partners:approval.snapshot.result.partners}};
+    }
+    if(name==='sharikx2_owner_path_v1'&&p.p_action==='commit_finance'){
+     const request_id=p.p_payload.request_id;
+     source.finance_events=[{...approval,request_id}];source.revision++;source.approval_available=false;
+     return {project_id:source.project_id,accounting_version:2,request_id,kind:'approve',status:'confirmed'};
+    }
     throw Error('Unexpected mutation '+name);
    },allRows:async(table,id)=>{
     if(id!==source.project_id)throw Error('Foreign project');
@@ -31,7 +41,7 @@ try{for(const engine of ['edge','webkit']){
    }};
    window.project={id:source.project_id,name:'محل الاختبار',currency:'ILS'};
    window.dispose=mountOwnerPath({app:document.querySelector('#app'),api,project,onExit:()=>{},notice:()=>{}});
-  },ownerState());
+  },initial);
   await page.locator('[data-nav=accounts]').click();await page.locator('[data-owner-daily] strong').first().waitFor();
   assert.deepEqual(await page.locator('[data-owner-daily] strong').allTextContents(),['5 ₪','0 ₪','2 ₪','3 ₪']);
   assert.match(await page.locator('.owner-value').innerText(),/1,051.5/);
@@ -54,6 +64,10 @@ try{for(const engine of ['edge','webkit']){
   const parsed=await page.evaluate(xml=>{const doc=new DOMParser().parseFromString(xml,'application/xml');return {errors:doc.querySelectorAll('parsererror').length,sheets:doc.getElementsByTagNameNS('urn:schemas-microsoft-com:office:spreadsheet','Worksheet').length};},xml);
   assert.deepEqual(parsed,{errors:0,sheets:18});
   await page.locator('[data-share-approval]').click();assert.match(await page.evaluate(()=>shares[0].text),/1013.00/);
+  const resultDownload=page.waitForEvent('download');await page.locator('[data-export-result]').click();const resultFile=await resultDownload;
+  assert.match(resultFile.suggestedFilename(),/\.xlsx$/);
+  const chunks=[];for await(const chunk of await resultFile.createReadStream())chunks.push(chunk);
+  const bytes=Buffer.concat(chunks);assert.equal(bytes.readUInt32LE(0),0x04034b50);assert.ok(bytes.includes(Buffer.from('الاسم وقت الاعتماد')));
   assert.deepEqual(await page.evaluate(()=>({calls:calls.length,storage:JSON.stringify({...localStorage})})),before);
   await page.screenshot({path:fileURLToPath(new URL(`screenshots/owner-accounts/${engine}-saved-approval.png`,import.meta.url))});
   await page.keyboard.press('Escape');assert.equal(await page.locator('.owner-approvals-dialog').count(),0);
@@ -64,6 +78,14 @@ try{for(const engine of ['edge','webkit']){
   await page.evaluate(()=>{holdDaily=true;});await page.locator('[data-nav=accounts]').click();await page.waitForFunction(()=>typeof releaseDaily==='function');await page.locator('[data-nav=cashier]').click();await page.evaluate(async()=>{releaseDaily();await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));});
   assert.equal(await page.locator('.owner-accounts').count(),0);assert.equal(await page.locator('[data-go=sale]').count(),1);assert.deepEqual(errors,[]);
   assert.equal(await page.evaluate(()=>calls.every(call=>call.name==='claim_sharikx2_device_control_v1'||call.p.p_action==='state')),true);
+  await page.evaluate(()=>{holdDaily=false;source.opening_locked=true;source.approval_available=true;});
+  await page.locator('[data-nav=accounts]').click();await page.locator('[data-owner-approve]').click();
+  await page.getByRole('heading',{name:'مراجعة نتائج الفترة'}).waitFor();
+  assert.equal(await page.evaluate(()=>calls.some(call=>call.p?.p_action==='commit_finance')),false);
+  await page.locator('[data-commit]').evaluate(button=>{button.click();button.click();});
+  await page.getByRole('heading',{name:'تم اعتماد الحسابات'}).waitFor();
+  assert.equal(await page.evaluate(()=>calls.filter(call=>call.p?.p_action==='commit_finance').length),1);
+  assert.equal(await page.locator('[data-export-result]').isVisible(),true);
   console.log(`PASS ${engine}: actual owner accounts daily cost/profit and read retry, immutable saved-approval history/names, downloaded valid 18-sheet SpreadsheetML and text share without new RPC/storage, unavailable-history and stale-navigation safety, light/dark 320/390/1440; synthetic only`);
  }finally{await browser.close();}
 }}finally{await preview.close();}

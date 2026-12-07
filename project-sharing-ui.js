@@ -17,13 +17,13 @@ export function renderProjectSharing({api,container,project,mode,isCurrent=()=>t
  }
  trigger.onclick=()=>{if(isCurrent()&&panel.isConnected&&!panel.hidden&&!trigger.disabled)try{if(!eligible&&onPlans){onPlans();return;}openProjectSharing({api,project,mode,isCurrent:()=>isCurrent()&&panel.isConnected&&!panel.hidden});}catch(error){panel.querySelector('[data-sharing-availability]').textContent=error.message;}};return panel;
 }
-export function openProjectSharing({api,project,mode,isCurrent=()=>true}){
+export function openProjectSharing({api,project,mode,isCurrent=()=>true,ownerPathDevice,onSaved,onClose}){
  if(mode!=='owner')throw new Error('مشاركة المشروع متاحة للمالك فقط');
  if(!isCurrent()||document.querySelector('dialog.project-sharing-dialog'))return;
  const projectId=project?.id;sharingAccess(project,projectId,mode);
- const operation=createSharingChange({api,projectId,mode}),dialog=document.createElement('dialog');dialog.className='project-sharing-dialog';dialog.innerHTML='<h2>مشاركة المشروع</h2><p>هذا الرقم يمكّن الشركاء من مشاهدة المشروع فقط دون صلاحية التعديل. شاركه مع الأشخاص الموثوقين فقط.</p><section data-sharing-content></section><p role="alert"></p><button type="button" data-close-sharing>إغلاق</button>';document.body.append(dialog);dialog.showModal();
+ const operation=createSharingChange({api,projectId,mode,ownerPathDevice}),dialog=document.createElement('dialog');dialog.className='project-sharing-dialog';dialog.innerHTML='<h2>مشاركة المشروع</h2><p>هذا الرقم يمكّن الشركاء من مشاهدة المشروع فقط دون صلاحية التعديل. شاركه مع الأشخاص الموثوقين فقط.</p><section data-sharing-content></section><p role="alert"></p><button type="button" data-close-sharing>إغلاق</button>';document.body.append(dialog);dialog.showModal();
  let ended=false,busy=false,source=null;const current=()=>!ended&&dialog.isConnected&&isCurrent();
- const close=()=>{if(busy||ended)return;ended=true;observer.disconnect();source=null;dialog.remove();};const observer=new MutationObserver(()=>{if(!busy&&!current())close();});observer.observe(document.documentElement,{childList:true,subtree:true});
+ const close=()=>{if(busy||ended)return;ended=true;observer.disconnect();source=null;dialog.remove();onClose?.();};const observer=new MutationObserver(()=>{if(!busy&&!current())close();});observer.observe(document.documentElement,{childList:true,subtree:true});
  const content=dialog.querySelector('[data-sharing-content]'),alert=dialog.querySelector('[role=alert]'),cancel=dialog.querySelector('[data-close-sharing]');cancel.onclick=close;dialog.oncancel=event=>{event.preventDefault();close();};dialog.onclose=close;
  const guarded=()=>{if(!current())throw new Error('تغيّر المشروع');sharingAccess(source,projectId,mode);};
  const render=()=>{
@@ -32,7 +32,7 @@ export function openProjectSharing({api,project,mode,isCurrent=()=>true}){
   content.querySelector('[data-share-project]')?.addEventListener('click',async()=>{if(busy)return;try{guarded();const text=projectShareText(source,source.share_pin);if(navigator.share)await navigator.share({text});else if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(text);else throw new Error('المشاركة والنسخ غير متاحين في هذا المتصفح');if(current())alert.textContent=navigator.share?'':'تم نسخ دعوة المشروع';}catch(error){if(current()&&error.name!=='AbortError')alert.textContent=error.message;}});
   const form=content.querySelector('form'),fields=form.querySelector('fieldset'),save=form.querySelector('button');
   form.onsubmit=event=>{
-   event.preventDefault();if(!current()||busy)return;
+   event.preventDefault();if(!current()||busy||form.querySelector('[data-sharing-confirmation]'))return;
    try{guarded();if(!form.checkValidity())return form.reportValidity();const pin=sharePin(form.elements.pin.value);fields.disabled=true;save.hidden=true;
     const review=document.createElement('section');review.dataset.sharingConfirmation='';review.innerHTML='<p>هل تريد اعتماد رمز المشاركة المدخل؟ الرمز القديم لن يصلح لدخول مشاهدين جدد. تغيير الرمز لا يلغي عضويات المشاهدين الحاليين.</p><button type="button" data-confirm-sharing>تأكيد تغيير الرمز</button><button type="button" data-back-sharing>رجوع</button>';form.append(review);
     review.querySelector('[data-back-sharing]').onclick=()=>{if(!current()||busy)return;review.remove();fields.disabled=false;save.hidden=false;};
@@ -42,7 +42,7 @@ export function openProjectSharing({api,project,mode,isCurrent=()=>true}){
  };
  const send=async pin=>{
   if(!current()||busy)return;busy=true;cancel.disabled=true;content.querySelectorAll('button,input').forEach(element=>element.disabled=true);alert.textContent='';
-  try{source=await operation.run(pin,source,current);if(current()){sharingAccess(source,projectId,mode);alert.textContent='تم تأكيد رمز المشاركة';busy=false;render();}}
+  try{source=await operation.run(pin,source,current);if(current()){sharingAccess(source,projectId,mode);alert.textContent='تم تأكيد رمز المشاركة';busy=false;render();onSaved?.(source);}}
   catch(error){if(current()){alert.textContent=error.message;if(operation.pending()){content.innerHTML='<p>يوجد طلب تغيير أُرسل ولم تتأكد نتيجته. لن نعيد إرساله أو نستبدل الرمز. إعادة تحميل الصفحة تقرأ الرمز الحالي من الخادم.</p><button type="button" data-verify-sharing>التحقق من الرمز المحفوظ</button>';content.querySelector('button').onclick=()=>send(null);}else{source=null;content.innerHTML='<button type="button" data-retry-sharing>إعادة تحميل مشاركة المشروع</button>';content.querySelector('button').onclick=load;}}}
   finally{busy=false;cancel.disabled=false;if(!current())close();}
  };

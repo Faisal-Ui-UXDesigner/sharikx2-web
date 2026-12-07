@@ -50,10 +50,15 @@ export function createOwnerPath({api,project,device,storage=window.localStorage}
     scoped(receipt,project);
     if(receipt.request_id!==request||receipt.status!=='confirmed')throw new Error('نتيجة الطلب غير مؤكدة. تحقق منها قبل المتابعة.');
     verifyInvoiceAdjustment(saved.pending,receipt);
+    const financeValues=saved.pending?.action==='prepare_finance'?saved.pending.payload?.values:null;
     saved.receipt=receipt;delete saved.pending;
     if(receipt.action==='sale'){saved['draft:cart']={items:[]};delete saved['draft:payment'];}
     if(receipt.action==='purchase')delete saved['draft:purchase'];
     if(receipt.kind==='partner_entry')delete saved['draft:partner_entry'];
+    if(financeValues?.partner_id){
+      const kind=financeValues.kind==='debt_repayment'?financeValues.debt_kind+'_debt_repayment':financeValues.kind;
+      delete saved[`draft:partner_movement:${kind}:${financeValues.partner_id}`];
+    }
     write(saved);
   }
   async function send(pending){

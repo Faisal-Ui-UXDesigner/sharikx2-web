@@ -1,16 +1,18 @@
-const CACHE='sharikx2-shell-v197';
+const CACHE='sharikx2-shell-v206';
 // Explicit audit-zone parsing is shared across the complete financial UI.
 // New model uses the same static-only cache boundary as legacy screens.
 const SHELL=['./','./index.html','./styles.css','./app.js','./project-session.js','./owner-path-store.js','./owner-path-ui.js','./owner-path.css','./owner-path-icons.js','./owner-path-privacy.js','./api.js','./pagination.js','./product-contract.js','./ui.js','./reports.js','./report-ui.js','./subscription.js','./operations.js','./expense.js','./expense-mutation.js','./sale.js','./customer.js','./activity.js','./transfer.js','./purchase.js','./payment.js','./collection.js','./return.js','./return-ui.js','./financial.js','./statement.js','./accounts-ui.js','./inventory.js','./inventory-ui.js','./inventory-mutation.js','./onboarding.js','./icons.js','./icon.svg','./manifest.webmanifest','./assets/cairo_regular.ttf','./assets/cairo_semibold.ttf','./assets/cairo_bold.ttf','./assets/icon_cashier_colorful.png','./assets/icon_customer_debt_colorful.png','./assets/icon_supplier_debt_colorful.png','./assets/icon_expense_colorful.png','./assets/icon_purchase_colorful.png'];
 SHELL.push('./supplier-history.js','./supplier-invoice-details-ui.js');
 SHELL.push('./owner-path-money.js','./owner-path-storage.js');
 SHELL.push('./primary-page-ui.js','./owner-inventory-preferences.js','./owner-sale-picker-ui.js');
-SHELL.push('./project-phone.js','./owner-partners-ui.js','./owner-approval-availability.js');
+SHELL.push('./project-phone.js','./owner-partners-ui.js','./owner-partner-movements.js','./owner-approval-availability.js');
 SHELL.push('./owner-sale-return.js','./owner-sale-return-ui.js');
 SHELL.push('./owner-purchase.js','./owner-purchase-ui.js');
 SHELL.push('./owner-purchase-review-ui.js','./product-list-ui.js','./toast-ui.js');
-SHELL.push('./owner-suppliers-ui.js','./owner-supplier-payment.js','./owner-supplier-payment-ui.js');
+SHELL.push('./owner-suppliers-ui.js','./owner-supplier-payment.js','./owner-supplier-payment-ui.js','./owner-customer-debt-ui.js');
+SHELL.push('./owner-inventory-catalog.js');
 SHELL.push('./owner-accounts-ui.js','./owner-approval-history.js','./owner-approval-workbook.js','./owner-approval-ui.js');
+SHELL.push('./approval-xlsx.js');
 SHELL.push('./owner-operation-history.js','./owner-operation-details-ui.js','./owner-operation-history-ui.js');
 SHELL.push('./barcode-reader.js','./vendor/zxing.min.js','./pwa-install.js','./assets/pwa-192.png','./assets/pwa-512.png','./assets/apple-touch-icon.png');
 SHELL.push('./receipt.js','./receipt-api.js','./receipt-ui.js','./expense-details-ui.js');
@@ -35,7 +37,7 @@ SHELL.push('./approval-state.js','./approval-state-ui.js');
 SHELL.push('./device-control.js','./device-control-ui.js');
 SHELL.push('./device-write-gate.js');
 SHELL.push('./device-registration.js','./device-banner-ui.js');
-SHELL.push('./date-display.js','./app-shell-ui.js','./app-shell-layout.js','./native-layout.css','./home-statistics.js','./home-statistics-ui.js','./cashier-history.js','./home-financial.js','./home-financial-ui.js');
+SHELL.push('./date-display.js','./app-shell-ui.js','./app-shell-layout.js','./native-layout.css','./home-statistics.js','./home-statistics-ui.js','./cashier-history.js','./home-financial.js','./home-financial-ui.js','./viewer-overview-ui.js');
 SHELL.push('./decimal-sum.js');
 SHELL.push('./shared-report.js');
 SHELL.push('./purchase-form-ui.js');
@@ -128,6 +130,7 @@ SHELL.push('./owner-device-control.js','./owner-device-control-ui.js');
 SHELL.push('./entry-ui.js','./entry-pin-ui.js','./loading-ui.js','./shared-chrome.css','./assets/brand-mark-dark.svg','./assets/brand-install.svg','./assets/entry-sales.svg','./assets/entry-inventory.svg','./assets/entry-partners.svg');
 SHELL.push('./native-report.js','./native-report-state.js','./native-report-ui.js','./monthly-plan.js','./monthly-plan-ui.js');
 SHELL.push('./opening-stock-view.js','./opening-stock-ui.js','./owner-partner-entry.js','./owner-partner-entry-ui.js','./owner-partner-entry-errors.js','./owner-partner-statement.js','./owner-partner-setup.js');
+SHELL.push('./opening-setup-ui.js','./project-recovery.js');
 SHELL.push('./stock-correction.js','./stock-correction-flow.js','./stock-correction-ui.js','./owner-amendment.js','./owner-amendment-ui.js','./owner-invoice-adjustment.js','./owner-invoice-adjustment-ui.js');
 self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(SHELL))));
 self.addEventListener('message',event=>{if(event.data?.type==='SKIP_WAITING')self.skipWaiting();});

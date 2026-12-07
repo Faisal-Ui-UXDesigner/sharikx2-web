@@ -6,24 +6,60 @@ import {purchaseAccountPaymentView} from './purchase-payment-options.js';
 import {purchaseAmountExceeds,purchaseLineTotal} from './purchase-arithmetic.js';
 import {openPurchaseProductChoice} from './purchase-product-choice-ui.js';
 import {purchaseCalculatorButton,openPurchaseCalculator} from './purchase-calculator-ui.js';
-import {openOwnerPurchaseReview} from './owner-purchase-review-ui.js';
+import {ownerPurchaseReviewMarkup} from './owner-purchase-review-ui.js';
 import {productListContent} from './product-list-ui.js';
 import {showToast} from './toast-ui.js';
 
-export function renderOwnerPurchase({container,actions,projectId,products,suppliers,accounts:sourceAccounts,draft,settlementSupported,saveDraft,isCurrent=()=>true,onSubmit,onNewProduct,onNewSupplier}){
+export function renderOwnerPurchase({container,actions,projectId,products,suppliers,accounts:sourceAccounts,draft,settlementSupported,saveDraft,isCurrent=()=>true,onSubmit,onNewProduct,onNewSupplier,onExit}){
  const current=()=>container.isConnected&&isCurrent();let child=null,accounts;
  const fail=error=>{if(current()){const alert=container.querySelector('[role=alert]');if(alert){alert.textContent=error.message||'راجع بيانات الفاتورة';alert.hidden=false;alert.scrollIntoView({block:'nearest'});}}};
  try{accounts=ownerPurchaseAccounts(sourceAccounts,projectId);}catch(error){container.innerHTML='<p role="alert"></p>';fail(error);return;}
- const data={version:2,items:structuredClone(draft.items||[]),supplier_id:draft.supplier_id||'',payments:structuredClone(draft.payments||[]),
+ const data={version:2,step:[0,1,2].includes(draft.step)?draft.step:0,items:structuredClone(draft.items||[]),supplier_id:draft.supplier_id||'',payments:structuredClone(draft.payments||[]),
   entry:structuredClone(draft.entry||{product_id:draft.product_id||'',quantity:draft.quantity||'',unit_cost:draft.unit_cost||''})};
  if(!draft.payments&&draft.paid)data.payments=[{account_id:draft.account_id||accounts.find(a=>a.type==='cash')?.id||accounts[0]?.id,amount:draft.paid}];
  const editable=()=>current()&&!child?.isConnected;
  const persist=()=>{if(!current())return false;try{saveDraft(structuredClone(data));return true;}catch(error){fail(error);return false;}};
  const field=(name,label,value)=>`<label class="op-field">${escape(label)}<input name="${name}" aria-label="${escape(label)}" inputmode="decimal" dir="ltr" value="${escape(value)}" autocomplete="off"></label>`;
- container.innerHTML=`<p class="muted">اختر الأصناف وأدخل الكمية وسعر الشراء لكل صنف.</p><button type="button" class="outline owner-product-select" data-choose-owner-product>اختر صنفًا — بحث وتصنيفات</button><div data-owner-entry hidden><div class="owner-purchase-fields">${field('qty','الكمية',data.entry.quantity)}${field('cost',`سعر شراء الوحدة (${currencySymbol(currency())})`,data.entry.unit_cost)}</div><p class="muted small" data-purchase-unit></p><button type="button" class="outline" data-add-owner-line>إضافة صنف آخر</button></div><button type="button" class="ghost" data-new-product>+ صنف جديد في البضاعة</button><h3>أصناف الفاتورة</h3><div data-owner-purchase-lines></div><label class="op-field">المورد<select name="supplier"><option value="">بدون مورد — دفع كامل</option>${suppliers.map(row=>`<option value="${escape(row.id)}">${escape(row.name)}</option>`).join('')}</select></label><button type="button" class="ghost" data-new-supplier>+ إضافة مورد</button><h3>حسابات الدفع</h3><div class="owner-purchase-accounts">${accounts.map((row,index)=>`<article class="op-card"><b>${escape(row.name)}</b><p class="muted small">الرصيد المتاح: ${escape(money(Math.max(0,row.balance),2))}</p>${field(`pay-${index}`,`المبلغ المدفوع من ${row.name}`,data.payments.find(p=>p.account_id===row.id)?.amount||'')}<p class="small" data-balance-after="${index}"></p><button type="button" class="outline" data-full-owner-payment="${index}">دفع كامل الفاتورة من هذا الحساب</button></article>`).join('')||'<p class="muted">لا توجد حسابات دفع متاحة.</p>'}</div><article class="op-card owner-purchase-summary" aria-live="polite"><div class="op-row"><span>إجمالي الفاتورة</span><b data-purchase-total>—</b></div><div data-purchase-settlement hidden><div class="op-row"><span>تسوية الكسور من تكلفة البضاعة</span><b data-purchase-discount>—</b></div><div class="op-row"><span>صافي الفاتورة</span><b data-purchase-net>—</b></div></div><div class="op-row"><span>المدفوع الآن</span><b data-purchase-paid>—</b></div><div class="op-row"><span>الباقي قبل أرصدة المورد الدائنة</span><b data-purchase-debt>—</b></div></article><p class="op-error" role="alert" hidden></p>`;
+ let step=data.items.length?data.step:0,reviewed=null,submitted=false;
+ const stages=['الأصناف','المورد','الدفع'];
+ container.innerHTML=`
+  <div class="purchase-step-heading"><h2 tabindex="-1" data-purchase-step-title></h2><div class="op-progress" aria-hidden="true"><i></i><i></i><i></i></div></div>
+  <section class="purchase-stage" data-purchase-stage="0"><h3>أصناف الفاتورة</h3>
+   <article class="op-card purchase-product-entry"><button type="button" class="outline owner-product-select" data-choose-owner-product>اختر صنفًا — بحث وتصنيفات</button><div data-owner-entry hidden><div class="owner-purchase-fields">${field('qty','الكمية',data.entry.quantity)}${field('cost',`سعر شراء الوحدة (${currencySymbol(currency())})`,data.entry.unit_cost)}</div><p class="muted small" data-purchase-unit></p><button type="button" class="outline" data-add-owner-line>إضافة صنف آخر</button></div><button type="button" class="ghost" data-new-product>+ صنف جديد في البضاعة</button></article>
+   <div data-owner-purchase-lines></div>
+  </section>
+  <section class="purchase-stage" data-purchase-stage="1" hidden><article class="op-card"><h3>بيانات المورد</h3>
+   <label class="op-field">المورد<select name="supplier"><option value="">بدون مورد — دفع كامل</option>${suppliers.map(row=>`<option value="${escape(row.id)}">${escape(row.name)}</option>`).join('')}</select></label><button type="button" class="ghost" data-new-supplier>+ إضافة مورد</button>
+   <p class="muted small">يمكنك المتابعة بدون مورد عند دفع كامل الفاتورة. اختر موردًا إذا بقي جزء من الفاتورة غير مدفوع.</p></article>
+  </section>
+  <section class="purchase-stage" data-purchase-stage="2" hidden><h3>الدفع من حسابات المحل</h3><div class="owner-purchase-accounts">${accounts.map((row,index)=>`<article class="op-card"><b>${escape(row.name)}</b><p class="muted small">الرصيد المتاح: ${escape(money(Math.max(0,row.balance),2))}</p>${field(`pay-${index}`,`المبلغ المدفوع من ${row.name}`,data.payments.find(p=>p.account_id===row.id)?.amount||'')}<p class="small" data-balance-after="${index}"></p><button type="button" class="outline" data-full-owner-payment="${index}">دفع كامل الفاتورة من هذا الحساب</button></article>`).join('')||'<p class="muted">لا توجد حسابات دفع متاحة.</p>'}</div></section>
+  <section class="purchase-stage" data-purchase-stage="3" hidden></section>
+  <div data-purchase-summary><article class="op-card owner-purchase-summary" aria-live="polite"><div class="op-row"><span>إجمالي الفاتورة</span><b data-purchase-total>—</b></div><div data-purchase-settlement hidden><div class="op-row"><span>تسوية الكسور من تكلفة البضاعة</span><b data-purchase-discount>—</b></div><div class="op-row"><span>صافي الفاتورة</span><b data-purchase-net>—</b></div></div><div class="op-row"><span>المدفوع الآن</span><b data-purchase-paid>—</b></div><div class="op-row"><span>الباقي قبل أرصدة المورد الدائنة</span><b data-purchase-debt>—</b></div></article></div><p class="op-error" role="alert" hidden></p>`;
  const input=name=>container.querySelector(`[name="${name}"]`),entry=container.querySelector('[data-owner-entry]');
  const supplier=input('supplier');if(data.supplier_id&&!suppliers.some(row=>row.id===data.supplier_id))supplier.add(new Option('المورد المحفوظ غير متاح — اختر بديلًا',data.supplier_id));supplier.value=data.supplier_id;
- const submit=document.createElement('button');submit.type='button';submit.className='primary';submit.dataset.savePurchase='';submit.textContent='تأكيد فاتورة الشراء';if(actions)actions.replaceChildren(submit);else container.append(submit);
+ const footer=actions||container.appendChild(document.createElement('div'));
+ footer.innerHTML='<div class="op-row purchase-footer-totals"><span data-purchase-count></span><b data-purchase-footer-total></b></div><button type="button" class="primary"></button><button type="button" class="outline" data-purchase-back>رجوع</button><button type="button" class="ghost" data-purchase-exit>حفظ المسودة والرجوع</button>';
+ const submit=footer.querySelector('.primary'),back=footer.querySelector('[data-purchase-back]');
+ function showStep(focus=false){
+  const heading=container.querySelector('[data-purchase-step-title]');
+  heading.textContent=step===3?'مراجعة الفاتورة · الخطوة الأخيرة':'الخطوة '+(step+1)+' من 3 · '+stages[step];
+  container.querySelectorAll('[data-purchase-stage]').forEach(section=>section.hidden=Number(section.dataset.purchaseStage)!==step);
+  container.querySelectorAll('.op-progress i').forEach((segment,index)=>segment.classList.toggle('ok',index<=step));
+  container.querySelector('[data-purchase-summary]').hidden=step!==2;
+  container.querySelector('[role=alert]').hidden=true;
+  submit.textContent=step<2?'التالي':step===2?'معاينة الفاتورة':'تأكيد فاتورة الشراء';
+  submit.toggleAttribute('data-purchase-next',step<2);
+  submit.toggleAttribute('data-save-purchase',step===2);
+  submit.toggleAttribute('data-confirm-purchase',step===3);
+  back.hidden=step===0;
+  if(focus){heading.focus({preventScroll:true});window.scrollTo(0,0);}
+ }
+ function move(next){
+  data.step=Math.min(next,2);if(!persist())return;
+  step=next;showStep(true);totals();
+ }
+ back.onclick=()=>{if(editable()&&step>0){reviewed=null;move(step-1);}};
+ footer.querySelector('[data-purchase-exit]').onclick=()=>{if(editable()){read();if(persist())onExit?.();}};
  function paymentRows(){return accounts.flatMap((account,index)=>{
   const raw=input(`pay-${index}`).value.trim();if(!raw)return [];
   const amount=number(raw,2,'1000000000000');
@@ -52,6 +88,8 @@ export function renderOwnerPurchase({container,actions,projectId,products,suppli
   const show=(key,value)=>{container.querySelector(`[data-purchase-${key}]`).textContent=value===undefined?'—':money(value,2);};
   try{
    const items=previewItems(),breakdown=ownerPurchaseBreakdown(items,settlementSupported);
+   footer.querySelector('[data-purchase-count]').textContent='عدد الأصناف: '+items.length;
+   footer.querySelector('[data-purchase-footer-total]').textContent=money(breakdown.total,2);
    show('total',breakdown.gross);show('discount',breakdown.discount);show('net',breakdown.total);
    settlement.hidden=breakdown.discount===0;
    try{
@@ -59,6 +97,8 @@ export function renderOwnerPurchase({container,actions,projectId,products,suppli
     show('paid',amounts.paid);show('debt',amounts.debt);
    }catch{show('paid');show('debt');}
   }catch{
+   footer.querySelector('[data-purchase-count]').textContent='عدد الأصناف: '+data.items.length;
+   footer.querySelector('[data-purchase-footer-total]').textContent='—';
    settlement.hidden=true;
    for(const key of ['total','paid','debt'])show(key);
   }
@@ -109,12 +149,18 @@ export function renderOwnerPurchase({container,actions,projectId,products,suppli
  container.querySelector('[data-add-owner-line]').onclick=()=>{if(!editable())return;try{addEntry();choose();}catch(error){fail(error);}};
  container.querySelector('[data-new-product]').onclick=()=>{if(!editable())return;try{if(data.entry.product_id&&(input('qty').value.trim()||input('cost').value.trim()))addEntry();read();if(persist())onNewProduct?.();}catch(error){fail(error);}};
  container.querySelector('[data-new-supplier]').onclick=()=>{if(editable()){read();if(persist())onNewSupplier?.();}};
- submit.onclick=()=>{if(!editable())return;try{
-  if(data.entry.product_id)addEntry();read();if(!persist())return;
+ submit.onclick=()=>{if(!editable()||submitted)return;try{
+  if(step===3){if(reviewed){submitted=true;onSubmit(reviewed);}return;}
+  if(step===0){
+   if(data.entry.product_id&&(input('qty').value.trim()||input('cost').value.trim()))addEntry();
+   if(!data.items.length)throw Error('أضف صنفًا واحدًا على الأقل');
+  }
+  read();
+  if(step<2){move(step+1);return;}
   const values=ownerPurchasePlan({draft:{...data,payments:paymentRows()},products,suppliers,accounts,projectId,settlementSupported});
   const amounts=ownerPurchaseAmounts(values,settlementSupported),breakdown=ownerPurchaseBreakdown(values.items,settlementSupported);
-  if(amounts.debt>0||breakdown.discount>0)child=openOwnerPurchaseReview({owner:container,values,amounts:{...amounts,...breakdown},supplierName:suppliers.find(row=>row.id===values.supplier_id)?.name||'',isCurrent:current,onClose:()=>{child=null;},onConfirm:onSubmit});
-  else onSubmit(values);
- }catch(error){fail(error);}};
- redraw();
+  container.querySelector('[data-purchase-stage="3"]').innerHTML=ownerPurchaseReviewMarkup({values,amounts:{...amounts,...breakdown},products,accounts,supplierName:suppliers.find(row=>row.id===values.supplier_id)?.name});
+  reviewed=structuredClone(values);move(3);
+ }catch(error){submitted=false;fail(error);}};
+ showStep();redraw();
 }

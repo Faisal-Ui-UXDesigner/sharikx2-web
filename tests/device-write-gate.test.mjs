@@ -95,3 +95,24 @@ test('identity deletion during session refresh prevents financial dispatch after
 test('request options are captured before async preflight and cannot switch money after review',async()=>{
  const e=env(),options={method:'POST',body:'{"p_project_id":"project","p_amount":1}'};const pending=e.api.request('/rest/v1/rpc/transfer_sharikx2_account_web_v1',options);options.body='{"p_project_id":"other","p_amount":999}';await pending;assert.equal(JSON.parse(e.calls.at(-1).options.body).p_amount,1);
 });
+
+test('scoped owner settings writes retain device checks without changing accounting routing',async()=>{
+ const {api,calls,storage,setRow}=env();
+ const ownerPathDevice=api.deviceContext;
+ api.clearDeviceContext();
+ const fetch=api.fetch;
+ api.fetch=async(path,options,token)=>{
+  const result=await fetch(path,options,token);
+  if(path.endsWith('/set_sharikx2_share_pin_v1'))return {id,share_pin:'0012'};
+  return result;
+ };
+ await api.setSharingPin(id,'0012',ownerPathDevice);
+ assert.equal(api.deviceContext,null);
+ assert.equal(calls.length,3);
+ setRow({...source(),active_device_id:'web-v1-22222222-2222-4222-8222-222222222222'});
+ await assert.rejects(api.setSharingPin(id,'0012',ownerPathDevice),error=>error.notDispatched);
+ assert.equal(calls.length,4);
+ api.setDeviceContext({projectId:id,mode:'viewer',identityStorage:storage});
+ await assert.rejects(api.setSharingPin(id,'0012',ownerPathDevice),error=>error.notDispatched);
+ assert.equal(calls.length,4);
+});
