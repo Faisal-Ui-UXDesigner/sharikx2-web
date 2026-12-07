@@ -40,6 +40,19 @@ export function nativeReport(source,period,filter='الجميع'){
  }
  const expenseKinds=new Map(rows(source.expenses).map(row=>['expense:'+id(row),row.category==='daily_wage'?'اليوميات':'المصاريف']));
  const all=[...base.rows.map(row=>({...row,kind:expenseKinds.get(row.id)||row.kind,impact:impacts.has(row.id)?impacts.get(row.id):row.id.startsWith('expense:')||row.id.startsWith('writeoff:')?-row.amount:row.kind==='متفرقات'?row.amount:0})),...extra].sort(sort);
+ const related=new Map();
+ const link=(key,kind,id)=>{if(typeof id==='string'&&id)related.set(key,{kind,id});};
+ for(const sale of source.sales){
+  link('sale:'+sale.id,'customers',sale.customer_id);
+  for(const item of sale.returns??[]){link('sale_return:'+item.id,'customers',sale.customer_id);link('return:'+item.id,'customers',sale.customer_id);}
+ }
+ for(const purchase of source.purchases){
+  link('purchase:'+purchase.id,'suppliers',purchase.supplier_id);
+  for(const item of purchase.returns??[]){for(const prefix of ['purchase_return:','debt_purchase_returns:','discount_reversals:'])link(prefix+item.id,'suppliers',purchase.supplier_id);}
+ }
+ for(const [group,kind,field] of [['customer_collections','customers','customer_id'],['writeoffs','customers','customer_id'],['supplier_discounts','suppliers','supplier_id'],['supplier_old_debts','suppliers','supplier_id']]){
+  for(const item of source[group])link(group+':'+item.id,kind,item[field]);
+ }
  const selected=filter==='ديون الزبائن'?customer.sort(sort):filter==='ديون الموردين'?supplier.sort(sort):all.filter(row=>{
   if(filter==='الجميع')return true;
   if(filter==='صافي الربح')return ['المبيعات','المصاريف','اليوميات','متفرقات'].includes(row.kind);
@@ -49,11 +62,11 @@ export function nativeReport(source,period,filter='الجميع'){
  const newDebt=decimalSum(debtRows.filter(row=>/^(sale:|purchase:|supplier_old_debts:)/.test(row.id)).map(row=>row.amount));
  const settled=decimalSum(debtRows.filter(row=>row.settlement).map(row=>-row.amount)),change=decimalSum(debtRows.map(row=>row.amount));
  const summary={...base.summary,customerDebt:decimalSum(customer.filter(row=>row.id.startsWith('sale:')).map(row=>row.amount))};
- return Object.freeze({...base,filter,summary:Object.freeze(summary),rows:Object.freeze(selected.map(Object.freeze)),debt:Object.freeze({newDebt,settled,adjustments:decimalSum([change,-newDebt,settled]),change})});
+ return Object.freeze({...base,filter,summary:Object.freeze(summary),rows:Object.freeze(selected.map(row=>Object.freeze(related.has(row.id)?{...row,ledger:Object.freeze(related.get(row.id))}:row))),debt:Object.freeze({newDebt,settled,adjustments:decimalSum([change,-newDebt,settled]),change})});
 }
 export async function loadNativeReport(api,projectId,period,filter){
  if(typeof projectId!=='string'||!projectId.trim())throw Error('المشروع غير صالح');
- const extra=[['sale_payments','account_movements','id,reference_id,amount',{reference_type:'eq.sale',movement_type:'eq.sale',direction:'eq.in'}],['sale_refunds','account_movements','id,reference_id,amount',{reference_type:'eq.sale_return',movement_type:'eq.sale_refund',direction:'eq.out'}],['customer_collections','customer_payments','id,customer_id,amount,paid_at,created_at',{}],['debt_purchase_returns','purchase_returns','id,total,debt_reduction,created_at',{}],['supplier_old_debts','supplier_old_debts','id,amount,description,created_at',{}]];
+ const extra=[['sale_payments','account_movements','id,reference_id,amount',{reference_type:'eq.sale',movement_type:'eq.sale',direction:'eq.in'}],['sale_refunds','account_movements','id,reference_id,amount',{reference_type:'eq.sale_return',movement_type:'eq.sale_refund',direction:'eq.out'}],['customer_collections','customer_payments','id,customer_id,amount,paid_at,created_at',{}],['debt_purchase_returns','purchase_returns','id,total,debt_reduction,created_at',{}],['supplier_old_debts','supplier_old_debts','id,supplier_id,amount,description,created_at',{}]];
  const requests=[...REPORT_SOURCE.map(([key,table,select])=>[key,table,key==='supplier_discounts'?'id,supplier_id,amount,paid_at,payment_kind':select,{}]),...extra];
  const source=Object.fromEntries(await Promise.all(requests.map(async([key,table,select,where])=>[key,await api.allRows(table,projectId,select,where)])));
  return nativeReport(source,period,filter);

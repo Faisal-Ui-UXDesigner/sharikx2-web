@@ -110,7 +110,7 @@ export function supplierHistoryView(history,projectId,supplierId){
   if(row.kind==='old_debt')return freeze({...row,remaining:fromCents(residual.get(source))});
   const shares=byPayment.get(source)||[];
   return freeze({...row,discount:source.payment_kind==='discount',actor:text(source.discount_actor_name),unallocated:fromCents(excess.get(source)||0n),legacy:shares.some(share=>share.legacy)||(excess.get(source)||0n)>0n,
-   allocations:freeze(shares.map(share=>freeze({kind:share.kind,number:text(share.debt?.invoice_number),date:text(share.debt?.created_at),description:text(share.debt?.description),amount:fromCents(share.cents),legacy:share.legacy})))});
+   allocations:freeze(shares.map(share=>freeze({kind:share.kind,purchaseId:share.kind==='purchase'?share.debt.id:null,number:text(share.debt?.invoice_number),date:text(share.debt?.created_at),description:text(share.debt?.description),amount:fromCents(share.cents),legacy:share.legacy})))});
  });
  return freeze({stored:true,identity:base.identity,rows:freeze(movementRows)});
 }

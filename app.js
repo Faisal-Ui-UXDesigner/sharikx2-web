@@ -48,6 +48,12 @@ const api=new Api(window.SHARIKX2_CONFIG??{url:'',publicKey:''},sessionStore),ap
 let project=null,mode='owner',screen='cashier',epoch=0,accountPeriod='month';
 let reportState=createReportState();
 let inventoryViewStore=createInventoryViewStore();
+const debtViews={customers:{},suppliers:{}};
+function resetDebtViews(){
+ for(const kind of Object.keys(debtViews))debtViews[kind]={query:'',archived:false,limit:20};
+}
+resetDebtViews();
+
 let releaseShellLayout=()=>{};
 let releaseNotificationBell=()=>{},notificationReadState=createNotificationReadState(),releaseOwnerPath=()=>{};
 bindPwaInstall({root:document.querySelector('#install-action')});
@@ -58,7 +64,7 @@ function entry(){
  releaseNotificationBell();releaseNotificationBell=()=>{};
  notificationReadState=createNotificationReadState();
  epoch++;api.clearDeviceContext();project=null;setCurrency('ILS');forgetProject(sessionStore);
- reportState=createReportState();inventoryViewStore=createInventoryViewStore();
+ reportState=createReportState();inventoryViewStore=createInventoryViewStore();resetDebtViews();
  openOnboarding({app,api,storage:sessionStore,onOpen:(opened,role)=>{void openProject(opened,role);}});
 }
 async function openProject(opened,role){
@@ -140,7 +146,7 @@ async function load(content,revision){try{
  }else if(['customers','suppliers'].includes(screen)){
   const kind=screen,projectId=project.id,current=()=>revision===epoch;
   const options={api,projectId,mode,storage:sessionStore,isCurrent:current,onSaved:shell};
-  await renderDebtDirectory({container:content,kind,mode,isCurrent:current,loadSnapshot:()=>api.debts(projectId),
+  await renderDebtDirectory({container:content,kind,mode,view:debtViews[kind],isCurrent:current,loadSnapshot:()=>api.debts(projectId),
    onBack:()=>{screen=mode==='viewer'?'accounts':'cashier';shell();},onOpen:person=>personDetails(kind,person),
    onAdd:()=>kind==='customers'?openCustomer(options):openSupplierCreate(options),onPurchase:()=>openPurchase(options),
    onEdit:person=>kind==='customers'?openCustomerEditor({...options,customer:person}):openSupplierEditor({...options,supplier:person}),

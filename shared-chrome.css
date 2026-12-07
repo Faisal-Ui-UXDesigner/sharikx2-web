@@ -173,3 +173,28 @@
  .owner-partner-cards .owner-partner-card:last-child:nth-child(odd){grid-column:1/-1}
  .owner-accounts [data-owner-daily] .owner-account-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
 }
+
+.inventory-current-page .inventory-summary-card{border:0;border-radius:22px;min-height:52px;margin:0 0 16px;padding-inline:14px;gap:4px}
+.inventory-current-page .inventory-summary-info{width:25px}
+.inventory-current-page .inventory-summary-info svg{width:22px;height:22px}
+.inventory-current-page .inventory-sticky-controls{padding-block:4px 0}
+.inventory-current-page .inventory-search-wrap input{min-height:55px;background:var(--field);border-radius:15px}
+.inventory-current-page .inventory-category-bar{margin:22px 0 0;padding:0 1px 4px;gap:8px}
+.inventory-current-page .inventory-category-bar button{min-height:38px;padding:5px 16px}
+.inventory-current-page .inventory-category-bar button.primary{background:var(--surface);color:var(--text);border-color:var(--text)}
+.inventory-current-page .inventory-results-title{font-size:19px;margin:18px 0 18px}
+.inventory-current-page .inventory-product-table{border:0;border-radius:0;overflow:visible;background:transparent;border-spacing:0 4px}
+.inventory-current-page .inventory-product-table .inventory-price{width:18%}
+.inventory-current-page .inventory-product-table .inventory-quantity{width:19%}
+.inventory-current-page .inventory-product-table thead th{height:36px;background:transparent;font-size:12px}
+.inventory-current-page .inventory-product-table tbody tr>*{height:58px;background:var(--panel);border-block:1px solid var(--border)}
+.inventory-current-page .inventory-product-table tbody tr>:first-child{border-inline-start:1px solid var(--border);border-start-start-radius:12px;border-end-start-radius:12px}
+.inventory-current-page .inventory-product-table tbody tr>:last-child{border-inline-end:1px solid var(--border);border-start-end-radius:12px;border-end-end-radius:12px}
+.inventory-current-page .inventory-product-table tbody tr:focus-within>*{background:var(--field)}
+.inventory-current-page .inventory-product-table tbody th{font-weight:500}
+.inventory-current-page .inventory-product-table tbody button{min-height:48px}
+@media(max-width:360px){
+ .inventory-current-page .inventory-product-table{font-size:12px}
+ .inventory-current-page .inventory-product-table .inventory-edit{width:36px}
+ .inventory-current-page .inventory-product-table :is(td,th){padding-inline:5px}
+}

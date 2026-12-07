@@ -1,7 +1,8 @@
-import {escape,money,timestamp,status} from './ui.js';
-import {customerDebtTimeline} from './debt-details.js';
+import {escape,money} from './ui.js';
+import {loadCustomerLedger} from './debt-details.js';
 import {openCustomerEditor} from './customer-mutation.js';
 import {openSupplierAccount} from './supplier-account-ui.js';
+import {renderCustomerLedgerMovements} from './owner-customer-debt-ui.js';
 import {appendContactAction} from './contact-ui.js';
 
 export async function openDebtDetails({api,container,projectId,kind,person,mode,storage,isCurrent,onSaved,onCollect,onDebtSale}) {
@@ -9,20 +10,17 @@ export async function openDebtDetails({api,container,projectId,kind,person,mode,
   if(kind==='suppliers')return openSupplierAccount({api,container,projectId,person,mode,storage,isCurrent,onSaved,onCollect});
   const dialog=document.createElement('dialog');
   dialog.innerHTML=`<h2>سجل ${kind==='customers'?'الزبون':'المورد'}</h2><div class="details"><div class="skeleton"></div></div><div class="actions"><button data-close class="primary">إغلاق</button></div>`;
+  const previous=document.activeElement;
   container.append(dialog);dialog.showModal();
   const current=()=>isCurrent()&&dialog.isConnected;
-  dialog.querySelector('[data-close]').onclick=()=>dialog.remove();
-  dialog.addEventListener('cancel',event=>{event.preventDefault();dialog.remove();});
+  const close=()=>{dialog.remove();if(isCurrent()&&previous?.isConnected)previous.focus({preventScroll:true});};
+  dialog.querySelector('[data-close]').onclick=close;
+  dialog.addEventListener('cancel',event=>{event.preventDefault();close();});
   try {
-    const filters={customer_id:`eq.${person.id}`};
-    const [events,payments]=await Promise.all([
-      api.allRows('sales',projectId,'*,items:sharikx2_sale_items(product_name,quantity,line_total)',filters),
-      api.allRows('customer_payments',projectId,'*',filters)
-    ]);
+    const ledger=await loadCustomerLedger(api,projectId,person.id);
     if(!current())return;
-    const movements=customerDebtTimeline(events,payments);
-    movements.sort((a,b)=>(Date.parse(b.date)||0)-(Date.parse(a.date)||0));
-    dialog.querySelector('.details').innerHTML=`<div class="panel"><b>${escape(person.name)}</b><p class="muted">${escape(person.phone||'بدون رقم جوال')}</p><strong>الرصيد الحالي: ${money(person.calculated_debt)}</strong></div><h3>سجل الحركات</h3>${movements.map(row=>`<article class="panel"><div class="row"><span>${escape(row.label)}${row.status?`<small class="muted"> · ${escape(status(row.status))}</small>`:''}</span><small>${escape(timestamp(row.date))}</small></div>${row.note?`<p>${escape(row.note)}</p>`:''}${(row.items||[]).map(item=>`<p class="small">• ${escape(item.name)} × ${escape(item.quantity)} = ${money(item.total,2)}</p>`).join('')}</article>`).join('')||'<p class="muted">لا توجد حركات حتى الآن</p>'}`;
+    dialog.querySelector('.details').innerHTML=`<div class="panel"><b>${escape(person.name)}</b><p class="muted">${escape(person.phone||'بدون رقم جوال')}</p><strong>الرصيد الحالي: ${money(person.calculated_debt,2)}</strong></div><h3>سجل الحركات</h3><div data-customer-movements></div>`;
+    renderCustomerLedgerMovements({api,projectId,host:dialog.querySelector('[data-customer-movements]'),owner:dialog,person,ledger,isCurrent:current});
     appendContactAction(dialog.querySelector('.details > .panel'),{phone:person.phone,isCurrent:current});
     if(mode==='owner'){
       if(onDebtSale){

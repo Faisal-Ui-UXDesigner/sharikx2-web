@@ -46,7 +46,7 @@ await page.route('**/*',async route=>{
   else if(url.pathname.endsWith('/get_sharikx2_financial_summary_v2'))data={net_project_value:120,liquidity:50,inventory_cost:63,customer_debt:12,supplier_debt:5,accounts:[{id:'cash',name:'النقد',balance:50}]};
   else if(url.pathname.endsWith('/get_sharikx2_debt_balances_v2'))data=malformedDebt?{customers:[],customer_debt:null}:{customer_debt:12.345,supplier_debt:5,customers:[{id:'debtor',name:'Test <img src=x>',phone:'0590000000',calculated_debt:'12.345'},{id:'settled',name:'مسدد',calculated_debt:'0.009'}],suppliers:[{id:'supplier-fixture',name:'مورد اختبار',calculated_debt:5}]};
   else if(url.pathname.endsWith('/get_sharikx2_supplier_history_v1'))data={supplier:{id:'supplier-fixture',project_id:'11111111-1111-4111-8111-111111111111',name:'مورد اختبار',opening_debt:5},purchases:[],payments:[],old_debts:[{id:'old-fixture',amount:5,description:'رصيد سابق',created_at:'2026-10-01T10:00:00Z'}],credits:[],purchase_returns:[],allocation_snapshot:{version:1,allocations:[]}};
-  else if(['/rest/v1/sharikx2_account_movements','/rest/v1/sharikx2_customer_payments','/rest/v1/sharikx2_sale_items'].includes(url.pathname))data=[];
+  else if(['/rest/v1/sharikx2_account_movements','/rest/v1/sharikx2_customer_payments','/rest/v1/sharikx2_sale_items','/rest/v1/sharikx2_debt_actions'].includes(url.pathname))data=[];
   else if(url.pathname==='/rest/v1/sharikx2_supplier_old_debts')data=[{id:'old-fixture',amount:5,description:'رصيد سابق',created_at:'2026-10-01T10:00:00Z'}];
   else if(url.pathname==='/rest/v1/sharikx2_supplier_credit_refunds'){
     assert.equal(request.method(),'GET');assert.equal(url.searchParams.get('project_id'),'eq.11111111-1111-4111-8111-111111111111');assert.equal(url.searchParams.get('supplier_id'),'eq.supplier-fixture');data=[];
@@ -61,7 +61,7 @@ await page.route('**/*',async route=>{
     if(slow)await new Promise(resolve=>setTimeout(resolve,250));
     const offset=Number(url.searchParams.get('offset'));
     data=[...Array.from({length:45},(_,i)=>({id:String(i),sale_number:i,status:'debt',created_at:'2026-10-01T12:00:00Z',debt_amount:1,total:i===0?32:2,cost_total:1,customer_id:'debtor',payment_account_id:null,returns:[]})),
-      {id:'46',sale_number:46,status:'paid',created_at:'2026-10-02T12:00:00Z',debt_amount:0,total:30,cost_total:10,returns:[]}].filter(row=>!url.searchParams.has('id')||'eq.'+row.id===url.searchParams.get('id')).slice(offset,offset+20);
+      {id:'46',sale_number:46,status:'paid',created_at:'2026-10-02T12:00:00Z',debt_amount:0,total:30,cost_total:10,returns:[]}].filter(row=>(!url.searchParams.has('id')||'eq.'+row.id===url.searchParams.get('id'))&&(!url.searchParams.has('customer_id')||'eq.'+row.customer_id===url.searchParams.get('customer_id'))).slice(offset,offset+20);
   }else if(url.pathname==='/rest/v1/sharikx2_purchases')data=url.searchParams.has('supplier_id')?[]:[{id:'purchase',invoice_number:1,status:'received',total:40,purchased_at:'2026-10-01T12:00:00Z',created_at:'2026-10-01T12:00:00Z',returns:[],payments:[{amount:10}],credits:[{amount:5}]}];
   else if(['/rest/v1/sharikx2_debt_writeoffs','/rest/v1/sharikx2_purchase_returns'].includes(url.pathname))data=[];
   else if(url.pathname==='/rest/v1/sharikx2_expenses')data=[
@@ -142,7 +142,10 @@ try{
   malformedDebt=true;
   await page.locator('[data-debt-back]').click();await page.locator('[data-customers]').click();
   await page.getByRole('alert').waitFor();assert.match(await page.getByRole('alert').innerText(),/تعذر قراءة بيانات الديون/);
-  malformedDebt=false;await page.getByRole('button',{name:'إعادة المحاولة',exact:true}).click();
+  malformedDebt=false;await page.locator('[data-debt-retry]').click();
+  await page.locator('[data-person="settled"]').waitFor();
+  assert.equal(await page.locator('[data-tab=archive]').getAttribute('aria-pressed'),'true');
+  await page.locator('[data-tab=active]').click();
   await page.locator('[data-person="debtor"]').waitFor();
   // Android viewer starts on accounts and sees four read-only destinations.
   active=false;
@@ -190,6 +193,15 @@ try{
   await page.locator('.native-report-movement-dialog').waitFor();
   assert.equal(await page.locator('[data-return]').count(),0);
   await page.locator('[data-close-movement]').click();
+  await page.locator('[data-report-operation]').filter({hasText:'مبيعة #1'}).first().click();
+  await page.locator('[data-open-ledger]').click();
+  const linkedLedger=page.locator('.native-report-movement-dialog dialog');
+  await linkedLedger.locator('[data-customer-movements]').waitFor();
+  assert.match(await linkedLedger.innerText(),/الرصيد الحالي/);
+  await linkedLedger.locator('[data-close]').click();
+  await page.locator('[data-close-movement]').click();
+  assert.equal(await page.locator('[data-start]').inputValue(),'2026-10-01');
+  assert.match(await page.locator('[data-report-filter]').innerText(),/صافي الربح/);
   const started=new Promise(resolve=>{onFinanceStarted=resolve;});holdFinance=true;
   await setDate('[data-start]','2026-10-04');await started;
   await page.locator('[data-page=accounts]').click();await page.locator('[data-menu]').click();await page.locator('[data-logout]').click();

@@ -79,7 +79,8 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme}){
   const customerView={query:'',archived:false,limit:20};
   const inventoryView=createInventoryViewStore();
   let partnerHistoryFilter='all',partnerEntryStage=0,partnerExpanded=false;
-  let state=null,page='cashier',busy=false,closed=false,selectedPartner=null,moneyState=null,stockState=null,stockReviewOpen=false,stockCorrectionOpen=false,returnTo='cashier',setupOrigin='cashier',debtsReturn='cashier';
+  let state=null,page='cashier',busy=false,closed=false,selectedPartner=null,moneyState=null,stockState=null,stockReviewOpen=false,stockCorrectionOpen=false,returnTo='cashier',setupOrigin='cashier',debtsReturn='cashier',ledgerOrigin='cashier',ledgerScroll=0;
+  const ledgerPositions={customers:0,suppliers:0};
   const alive=()=>!closed&&app.isConnected;
   const say=text=>notice?.(text);
   const catalog=createOwnerInventoryCatalog({api,projectId:project.id,flow,beforeWrite:beforeCatalogWrite});
@@ -180,7 +181,7 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme}){
   function back(){if(busy)return say('انتظر حتى ينتهي الطلب الحالي');
     if(page==='purchase'){const previous=app.querySelector('[data-purchase-back]:not([hidden])');if(previous){previous.click();return;}}
     if(page==='partner_entry'){if(partnerEntryStage>0){partnerEntryStage--;return render();}return go('profits');}
-    ({statement:()=>go('profits'),capital:()=>go('partners'),retained:()=>go('capital'),sale:()=>go('cashier'),purchase:()=>go('cashier'),history:()=>go('cashier'),plans:()=>go('cashier'),customers:()=>go('cashier'),suppliers:()=>go('cashier'),money:()=>reload(returnTo),goods:()=>reload(returnTo),review:()=>go(state?.opening_locked?'cashier':setupOrigin),debts:()=>go(debtsReturn),partners:()=>go(setupOrigin)}[page]||(()=>go('cashier')))();}
+    ({statement:()=>go('profits'),capital:()=>go('partners'),retained:()=>go('capital'),sale:()=>go('cashier'),purchase:()=>go('cashier'),history:()=>go('cashier'),plans:()=>go('cashier'),customers:returnFromLedger,suppliers:returnFromLedger,money:()=>reload(returnTo),goods:()=>reload(returnTo),review:()=>go(state?.opening_locked?'cashier':setupOrigin),debts:()=>go(debtsReturn),partners:()=>go(setupOrigin)}[page]||(()=>go('cashier')))();}
 
   // ---------- dialogs ----------
   let dialog=null;
@@ -962,8 +963,15 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme}){
       },()=>{closeSheet();say(action===INVOICE_DISCOUNT?'تم تسجيل خصم الفاتورة':'تم تسجيل المرتجع');openDebts('suppliers');})});
     }catch(error){showError(friendly(error));}
   }
+  function returnFromLedger(){
+    ledgerPositions[page]=window.scrollY;
+    go(ledgerOrigin);
+    window.scrollTo(0,ledgerScroll);
+  }
   function openDebts(kind,customerId){
     if(busy)return;
+    if(!['customers','suppliers'].includes(page)){ledgerOrigin=page;ledgerScroll=window.scrollY;}
+    else if(debtData)ledgerPositions[page]=window.scrollY;
     page=kind;debtData=null;debtsPage(kind);
     run(async()=>{
       try{
@@ -977,7 +985,7 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme}){
         app.querySelector('[data-debt-retry]')?.removeAttribute('hidden');
         showError(friendly(error));return;
       }
-      state=fresh;debtData=debts;render();
+      state=fresh;debtData=debts;render();window.scrollTo(0,ledgerPositions[kind]);
       if(kind==='customers'&&customerId&&page==='customers')openCustomerLedger(customerId);
     });
   }

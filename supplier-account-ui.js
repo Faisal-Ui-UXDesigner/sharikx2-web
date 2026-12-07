@@ -13,6 +13,7 @@ import {openSupplierRefund} from './supplier-refund-ui.js';
 import {mountSupplierRefundHistory} from './supplier-refund-history-ui.js';
 import {purchaseReturnAction} from './purchase-return.js';
 import {openPurchaseReturn} from './purchase-return-ui.js';
+import {openOwnerOperationDetails} from './owner-operation-details-ui.js';
 import {mountReceiptAction} from './receipt-ui.js';
 import {openReceiptUpload,receiptUploadAction} from './receipt-upload-ui.js';
 
@@ -20,11 +21,12 @@ export async function openSupplierAccount({api,container,projectId,person,mode,s
  if(!isCurrent()||!container?.isConnected)return;
  if(!person?.id||!projectId||person.project_id!==undefined&&person.project_id!==projectId)throw new Error('بيانات المورد غير صالحة');
  if(container.querySelector('.supplier-account-page'))return;
+ const previous=document.activeElement;
  const captured=Object.freeze({...person}),dialog=document.createElement('dialog');
  dialog.className=mutationPolicy==='owner-path'?'supplier-account-page owner-supplier-ledger':'supplier-account-page';dialog.setAttribute('aria-label','حساب المورد');dialog.innerHTML=supplierAccountShell();container.append(dialog);dialog.showModal();
  let busy=false,ended=false,loaded=false,child=null;
  const current=()=>!ended&&dialog.isConnected&&dialog.open&&container.isConnected&&isCurrent();
- const close=()=>{if(busy||ended)return;ended=true;observer.disconnect();dialog.remove();};
+ const close=()=>{if(busy||ended)return;ended=true;observer.disconnect();dialog.remove();if(isCurrent()&&previous?.isConnected)previous.focus({preventScroll:true});};
  dialog.querySelector('[data-close]').onclick=close;dialog.querySelector('[data-supplier-back]').onclick=close;dialog.oncancel=event=>{event.preventDefault();close();};
  const observer=new MutationObserver(()=>{if(!current()){ended=true;observer.disconnect();child?.remove();dialog.remove();}else if(child&&!child.isConnected){child=null;lock(false);}});observer.observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['open']});
  appendContactAction(dialog.querySelector('[data-supplier-call]'),{phone:captured.phone,isCurrent:current});
@@ -49,6 +51,16 @@ export async function openSupplierAccount({api,container,projectId,person,mode,s
    const target={projectId,kind:row.kind,recordId:record.id},label=receiptUploadAction({mode,storage,existingValue:row.kind==='payment'?record.reference:record.receipt_path,target,eligible});if(!label)return;
    const button=document.createElement('button');button.type='button';button.dataset.attachReceipt='';button.className='outline';button.textContent=label;dialog.querySelector(`[data-supplier-receipt="${index}"]`).append(button);
    button.onclick=()=>launch(saved=>openReceiptUpload({api,target,mode,storage,owner:dialog,isCurrent:current,onLinked:saved}));
+  });
+  const purchaseIds=new Set(history.purchases.map(record=>record.id));
+  const openInvoice=id=>{if(purchaseIds.has(id))launch(()=>openOwnerOperationDetails({api,owner:dialog,projectId,kind:'purchases',id,isCurrent:current}));};
+  for(const button of dialog.querySelectorAll('[data-linked-invoice]'))button.onclick=()=>openInvoice(button.dataset.linkedInvoice);
+  view.rows.forEach((row,index)=>{
+   if(row.kind!=='purchase')return;
+   const record=history.purchases[Number(row.key.split(':')[1])];
+   const host=dialog.querySelector(`[data-supplier-original="${index}"]`);
+   const button=document.createElement('button');button.type='button';button.className='outline';button.textContent='عرض الفاتورة';button.dataset.supplierInvoice='';
+   button.onclick=()=>openInvoice(record.id);host.append(button);
   });
   mountSupplierRefundHistory({api,container:dialog.querySelector('[data-supplier-refund-history]'),projectId,supplierId:captured.id,isCurrent:current});
   dialog.querySelectorAll('[data-invoice-details]').forEach(button=>{button.onclick=()=>launch(()=>openSupplierInvoiceDetails({invoice:view.rows[Number(button.dataset.invoiceDetails)].invoice,container:dialog,precise:mutationPolicy==='owner-path',isCurrent:current}));});

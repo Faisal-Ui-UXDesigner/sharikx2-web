@@ -18,7 +18,9 @@ try{
   const api={allRows:async(table,id,select,filters)=>{
    calls.push({table,id,select,filters});if(window.fail)throw new Error('فشل تجريبي');
    if(window.holdRead)await new Promise(resolve=>(window.releaseReads??=[]).push(resolve));
-   return table==='sales'?[{sale_number:9,total:12.5,status:'debt',created_at:'2026-10-01',items:[{product_name:'<img src=x>',quantity:2,line_total:12.5}]}]:[{amount:2,note:'<script>note</script>',created_at:'2026-10-02'}];
+   if(table==='sales')return [{id:'sale',sale_number:9,total:12.5,status:'debt',created_at:'2026-10-01',items:[{product_name:'<img src=x>',quantity:2,line_total:12.5}],returns:[{id:'return',sale_id:'sale',total:.5,created_at:'2026-10-03'}]}];
+   if(table==='customer_payments')return [{id:'payment',amount:2,note:'<script>note</script>',created_at:'2026-10-02',account:{name:'البنك'},allocations:[{sale_id:'sale',amount:2,sale:{id:'sale',project_id:id,customer_id:'customer',sale_number:9}}]}];
+   return [];
   },updateCustomer:async(id,customer,changes)=>{updates.push({id,customer,changes});if(window.holdUpdate)await new Promise(resolve=>window.releaseUpdate=resolve);return {id:customer,project_id:id,...changes};}};
   window.show=options=>openDebtDetails({api,container:document.querySelector('#fixture'),projectId:'project',kind:'customers',person:{id:'customer',name:'زبون',phone:'0590000000',calculated_debt:10.5},mode:'owner',isCurrent:()=>window.current,onSaved:()=>window.saved++,onCollect:()=>window.collected++,...options});
   await show();
@@ -26,6 +28,12 @@ try{
  assert.match(await page.locator('.details').innerText(),/مبيعة #9/);
  assert.match(await page.locator('.details').innerText(),/<img src=x>/);
  assert.equal(await page.locator('.details img,.details script').count(),0);
+ assert.match(await page.locator('.details').innerText(),/مرتجع مبيعة #9/);
+ await page.getByRole('button',{name:'تفاصيل الدفعة',exact:true}).click();
+ await page.locator('.customer-payment-details [data-payment-sale]').waitFor();
+ await page.locator('[data-close-payment]').click();
+ assert.equal(await page.locator('.customer-payment-details').count(),0);
+
  const reads=await page.evaluate(()=>calls);
  assert.ok(reads[0].select.includes('items:sharikx2_sale_items'));
  assert.deepEqual(reads[0].filters,{customer_id:'eq.customer'});assert.equal(reads[0].id,'project');

@@ -1,4 +1,6 @@
 import {escape,money,timestamp} from './ui.js';
+import {openDebtDetails} from './debt-details-ui.js';
+import {normalizeDebtSnapshot} from './debt-model.js';
 import {openOwnerOperationDetails} from './owner-operation-details-ui.js';
 import {icon} from './icons.js';
 import {reportPeriod} from './reports.js';
@@ -20,7 +22,7 @@ export function openReportMovement({api,projectId,container,row,showImpact=false
  ${row.kind?`<div class="report-metric"><small>نوع الحركة</small><b>${escape(row.kind)}</b></div>`:''}
  ${metric('المبلغ في التقرير',row.amount,row.amount<0?'negative':'')}
  ${showImpact?metric('الأثر في صافي الربح',row.impact,row.impact<0?'negative':'positive'):''}
- </div><div class="actions">${row.operation?`<button type="button" class="primary" data-open-record>${row.operation.returnId?'عرض المرتجع':'عرض تفاصيل العملية'}</button>`:''}<button type="button" class="outline" data-close-movement>إغلاق</button></div>`;
+ </div><div class="actions">${row.operation?`<button type="button" class="primary" data-open-record>${row.operation.returnId?'عرض المرتجع':'عرض تفاصيل العملية'}</button>`:''}${row.ledger?'<button type="button" class="outline" data-open-ledger>عرض كشف الحساب</button>':''}<button type="button" class="outline" data-close-movement>إغلاق</button></div>`;
  const current=()=>container.isConnected&&dialog.isConnected&&dialog.open&&isCurrent();
  const previous=document.activeElement;
  const close=()=>{observer.disconnect();dialog.remove();if(previous?.isConnected&&isCurrent())previous.focus();};
@@ -29,6 +31,23 @@ export function openReportMovement({api,projectId,container,row,showImpact=false
  dialog.querySelector('[data-open-record]')?.addEventListener('click',()=>{
   if(current())openOwnerOperationDetails({api,projectId,owner:dialog,...row.operation,isCurrent:current});
  });
+ const ledgerButton=dialog.querySelector('[data-open-ledger]');
+ if(ledgerButton){
+  const alert=document.createElement('p');alert.setAttribute('role','alert');dialog.append(alert);
+  ledgerButton.onclick=async()=>{
+   if(!current()||ledgerButton.disabled)return;
+   ledgerButton.disabled=true;alert.textContent='';
+   try{
+    const {kind,id}=row.ledger;
+    const snapshot=await api.debts(projectId);
+    if(!current())return;
+    const person=normalizeDebtSnapshot(snapshot,kind).rows.find(person=>person.id===id);
+    if(!person)throw Error();
+    await openDebtDetails({api,container:dialog,projectId,kind,person,mode:'viewer',isCurrent:current});
+   }catch{if(current())alert.textContent='تعذر فتح كشف الحساب المرتبط.';}
+   finally{if(current())ledgerButton.disabled=false;}
+  };
+ }
  dialog.addEventListener('cancel',event=>{event.preventDefault();close();});
  container.append(dialog);dialog.showModal();
  observer.observe(container.ownerDocument.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['open']});

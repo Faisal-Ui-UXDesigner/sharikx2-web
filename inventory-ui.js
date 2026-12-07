@@ -52,6 +52,7 @@ export async function renderInventory(options){
  const screenCurrent=()=>isCurrent()&&container.isConnected&&activeRenders.get(container)===token;
  const view=(options.viewStore||createInventoryViewStore()).forScope(options.projectId,options.mode);
  const compact=!!options.headingActions;
+ container.classList.toggle('inventory-current-page',compact);
  container.innerHTML=(compact?'':'<div class="tabs"><button data-inventory-tab="current" class="primary" aria-pressed="true">البضاعة الحالية</button><button data-inventory-tab="history" aria-pressed="false">سجل الجرد</button></div>')+'<section data-inventory-body></section>';
  const body=container.querySelector('[data-inventory-body]');
  let generation=0;

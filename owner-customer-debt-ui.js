@@ -4,25 +4,15 @@ import {listSkeleton} from './primary-page-ui.js';
 import {appendContactAction} from './contact-ui.js';
 import {purchaseAmountExceeds,purchaseRemaining} from './purchase-arithmetic.js';
 import {number} from './owner-path-store.js';
+import {loadCustomerLedger} from './debt-details.js';
+import {openOwnerOperationDetails} from './owner-operation-details-ui.js';
 
 const amountCap='1000000000000';
 const price=value=>escape(money(value,2));
 const valueRow=(label,value)=>`<div class="op-row"><span>${escape(label)}</span><b>${escape(value)}</b></div>`;
 const eligibleReturn=sale=>!['returned','cancelled','written_off'].includes(sale.status);
 const eligibleTransfer=sale=>eligibleReturn(sale)&&Number(sale.debt_amount)>0&&Number(sale.paid_amount)===0&&Math.abs(Number(sale.debt_amount)-Number(sale.total))<0.005;
-const date=row=>Date.parse(row.created_at||row.paid_at)||0;
 const phoneText=person=>person.phone&&!String(person.phone).startsWith('manual-')?person.phone:'';
-
-async function customerMovements(api,projectId,person,{debtActions}){
- const customer={customer_id:`eq.${person.id}`};
- const [sales,payments,actions]=await Promise.all([
-  api.allRows('sales',projectId,'id,sale_number,total,paid_amount,debt_amount,status,created_at,items:sharikx2_sale_items(product_name,quantity,line_total)',customer),
-  api.allRows('customer_payments',projectId,'id,amount,note,created_at',customer),
-  debtActions?api.allRows('debt_actions',projectId,'id,kind,from_customer_id,to_customer_id,from_name,to_name,amount,reason,created_at',{or:`(from_customer_id.eq.${person.id},to_customer_id.eq.${person.id})`}):[]
- ]);
- return [...sales.map(row=>({...row,type:'sale'})),...payments.map(row=>({...row,type:'payment'})),...actions.map(row=>({...row,type:'action'}))]
-  .sort((a,b)=>date(b)-date(a));
-}
 
 function movementMarkup(row,person,index,can){
  let title,amount,notes='';
@@ -33,6 +23,8 @@ function movementMarkup(row,person,index,can){
    ${Number(row.debt_amount)>0?valueRow('المتبقي من المبيعة',money(row.debt_amount,2)):''}
    ${Array.isArray(row.items)?row.items.map(item=>valueRow(`${item.product_name} × ${item.quantity}`,money(item.line_total,2))).join(''):''}
    ${(can.return&&eligibleReturn(row)||can.transfer&&eligibleTransfer(row))?`<button type="button" class="outline" data-customer-sale-actions="${index}">إجراءات المبيعة والدين</button>`:''}`;
+ }else if(row.type==='return'){
+  title='مرتجع مبيعة #'+(row.sale_number??'—');amount=row.total;
  }else if(row.type==='payment'){
   title='تسديد دفعة';amount=row.amount;notes=row.note?`<p>${escape(row.note)}</p>`:'';
  }else{
@@ -42,7 +34,36 @@ function movementMarkup(row,person,index,can){
   notes=[row.kind==='transfer'?(incoming?row.from_name:row.to_name):'',row.reason].filter(Boolean).map(value=>`<p>${escape(value)}</p>`).join('');
  }
  return `<article class="op-card debt-movement"><div class="op-row"><b>${escape(title)}</b><strong>${price(amount)}</strong></div>
-  ${notes}<small class="muted">${escape(timestamp(row.created_at||row.paid_at))}</small></article>`;
+  ${notes}<small class="muted">${escape(timestamp(row.paid_at||row.completed_at||row.created_at))}</small>
+  ${row.type==='payment'||row.type==='sale'||row.saleId?`<button type="button" class="outline" data-ledger-movement="${index}">${row.type==='payment'?'تفاصيل الدفعة':row.type==='return'?'عرض المرتجع':'عرض المبيعة'}</button>`:''}</article>`;
+}
+
+export function renderCustomerLedgerMovements({api,projectId,host,owner,person,ledger,isCurrent,can={},onSaleActions}){
+ host.innerHTML=ledger.rows.map((row,index)=>movementMarkup(row,person,index,can)).join('')||'<p class="muted">لا توجد حركات دين مسجلة بعد.</p>';
+ if(ledger.actionsUnavailable)host.insertAdjacentHTML('afterbegin','<p class="muted small">تعذر تحميل سجل الشطب ونقل الديون.</p>');
+ const openSale=(id,returnId,parent=owner,current=isCurrent)=>openOwnerOperationDetails({api,owner:parent,projectId,kind:'sales',id,returnId,isCurrent:current});
+ for(const button of host.querySelectorAll('[data-ledger-movement]'))button.onclick=()=>{
+  if(!isCurrent())return;
+  const row=ledger.rows[Number(button.dataset.ledgerMovement)];
+  if(row.type!=='payment'){openSale(row.type==='sale'?row.id:row.saleId,row.type==='return'?row.id:undefined);return;}
+  if(owner.querySelector('.customer-payment-details'))return;
+  const detail=owner.ownerDocument.createElement('dialog');detail.className='customer-payment-details';
+  detail.innerHTML=`<h2>تفاصيل الدفعة</h2>${valueRow('قيمة الدفعة',money(row.amount,2))}
+   ${row.account?.name?valueRow('حساب الاستلام',row.account.name):''}${valueRow('التاريخ',timestamp(row.paid_at||row.created_at))}
+   ${row.note?valueRow('الملاحظة',row.note):''}
+   ${row.allocations.length?'<h3>المبيعات المرتبطة بالدفعة</h3>':''}
+   ${row.allocations.map((item,index)=>`<div class="op-row">${item.id?`<button class="outline" type="button" data-payment-sale="${index}">عرض المبيعة ${item.number==null?'':'#'+escape(item.number)}</button>`:'<span>مبيعة منقولة إلى حساب آخر</span>'}<b>${price(item.amount)}</b></div>`).join('')}
+   <button type="button" data-close-payment class="outline">رجوع</button>`;
+  const current=()=>isCurrent()&&detail.isConnected&&detail.open;
+  const close=()=>{detail.remove();if(isCurrent())button.focus({preventScroll:true});};
+  detail.querySelector('[data-close-payment]').onclick=close;
+  detail.oncancel=event=>{event.preventDefault();close();};
+  detail.querySelectorAll('[data-payment-sale]').forEach(control=>control.onclick=()=>{if(current())openSale(row.allocations[Number(control.dataset.paymentSale)].id,undefined,detail,current);});
+  owner.append(detail);detail.showModal();
+ };
+ for(const button of host.querySelectorAll('[data-customer-sale-actions]'))button.onclick=()=>{
+  if(isCurrent())onSaleActions?.(ledger.rows[Number(button.dataset.customerSaleActions)]);
+ };
 }
 
 export function openOwnerCustomerLedger({api,projectId,container,person,isCurrent,sheet,onCollect,onWriteoff,onTransfer,onReturn,onDebtSale}){
@@ -59,10 +80,11 @@ export function openOwnerCustomerLedger({api,projectId,container,person,isCurren
   ${person.calculated_debt>.009&&onCollect?'<button type="button" class="primary" data-ledger-collect>تسديد دفعة</button>':''}
   ${person.calculated_debt>.009&&onWriteoff?'<button type="button" class="outline danger-text" data-ledger-writeoff>شطب دين غير قابل للتحصيل</button>':''}
   </div><h3>سجل الحركات</h3><div class="transaction-fields" data-customer-movements></div></div>`;
+ const previous=document.activeElement;
  container.append(dialog);
  dialog.showModal();
  const current=()=>dialog.isConnected&&dialog.open&&isCurrent();
- const close=()=>dialog.remove();
+ const close=()=>{dialog.remove();if(isCurrent()&&previous?.isConnected)previous.focus({preventScroll:true});};
  dialog.querySelector('[data-ledger-back]').onclick=close;
  dialog.oncancel=event=>{event.preventDefault();close();};
  appendContactAction(dialog.querySelector('[data-ledger-contact]'),{phone:phoneText(person),isCurrent:current});
@@ -74,24 +96,22 @@ export function openOwnerCustomerLedger({api,projectId,container,person,isCurren
  async function load(){
   host.innerHTML=listSkeleton('جارٍ تحميل سجل الدين');
   try{
-   const rows=await customerMovements(api,projectId,person,{debtActions:!!onWriteoff});
+   const ledger=await loadCustomerLedger(api,projectId,person.id);
    if(!current())return;
-   host.innerHTML=rows.map((row,index)=>movementMarkup(row,person,index,{transfer:!!onTransfer,return:!!onReturn})).join('')||'<p class="muted">لا توجد حركات دين مسجلة بعد.</p>';
-   for(const button of host.querySelectorAll('[data-customer-sale-actions]'))button.onclick=()=>{
-    if(!current())return;
-    const sale=rows[Number(button.dataset.customerSaleActions)],actions=[];
+   renderCustomerLedgerMovements({api,projectId,host,owner:dialog,person,ledger,isCurrent:current,can:{transfer:!!onTransfer,return:!!onReturn},onSaleActions:sale=>{
+    const actions=[];
     if(onReturn&&eligibleReturn(sale))actions.push(['إرجاع أصناف المبيعة',()=>{close();onReturn(sale.id,person.id);}]);
     if(onTransfer&&eligibleTransfer(sale))actions.push(['نقل الدين إلى زبون آخر',()=>{close();onTransfer(person,sale);}]);
     actions.push(['رجوع',box=>box.close()]);
     sheet('إجراءات المبيعة والدين',`<p class="muted">مبيعة #${escape(sale.sale_number??'—')}</p>`,actions);
-   };
+   }});
   }catch{
    if(!current())return;
    host.innerHTML='<p role="alert">تعذر تحميل سجل الدين.</p><button type="button" class="outline">إعادة المحاولة</button>';
    host.querySelector('button').onclick=load;
   }
  }
- void load();
+ void load();return dialog;
 }
 
 function debtAmount(raw,debt){

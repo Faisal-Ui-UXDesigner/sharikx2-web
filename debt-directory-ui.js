@@ -8,7 +8,7 @@ const tokens=new WeakMap();
 
 function controls(kind,owner){
  const supplier=kind==='suppliers';
- return `<section class="debt-directory"><div class="debt-directory-controls"><div class="debt-directory-heading"><button type="button" data-debt-back class="outline" aria-label="العودة إلى الكاشير">${icon('back',23)}</button><h2>${supplier?'حسابات الموردين':'ديون الزبائن'}</h2></div><div class="tabs"><button type="button" data-tab="active" class="primary" aria-pressed="true">${supplier?'حسابات عالقة':'ديون عالقة'}</button><button type="button" data-tab="archive" aria-pressed="false">أرشيف السداد</button></div></div>
+ return `<section class="debt-directory"><div class="debt-directory-controls"><div class="debt-directory-heading"><button type="button" data-debt-back class="outline" aria-label="رجوع">${icon('back',23)}</button><h2>${supplier?'حسابات الموردين':'ديون الزبائن'}</h2></div><div class="tabs"><button type="button" data-tab="active" class="primary" aria-pressed="true">${supplier?'حسابات عالقة':'ديون عالقة'}</button><button type="button" data-tab="archive" aria-pressed="false">أرشيف السداد</button></div></div>
   <section class="panel debt-directory-summary" data-debt-summary hidden></section>
   <label class="debt-directory-search">${supplier?'بحث باسم المورد أو رقم الجوال':'بحث بالاسم أو رقم الجوال'}<span>${icon('search',23)}<input id="search" type="search" placeholder="${supplier?'بحث باسم المورد أو رقم الجوال':'بحث بالاسم أو رقم الجوال'}"></span></label>
   ${owner?`<details class="debt-directory-manage"><summary>إدارة ${supplier?'الموردين':'الزبائن'}</summary><div class="actions"><button type="button" class="primary" ${supplier?'data-add-supplier':'data-add-customer'}>${supplier?'إضافة مورد':'إضافة زبون'}</button>${supplier?'<button type="button" data-new-purchase>تسجيل فاتورة شراء</button>':''}</div></details>`:''}
@@ -25,12 +25,12 @@ function card(row,kind,owner,archived){
 
 // Caller supplies loading and authorized domain actions. This module owns no API,
 // storage, financial mutations or permission escalation.
-export async function renderDebtDirectory({container,kind,mode,loadSnapshot,isCurrent=()=>true,onBack,onOpen,onAdd,onPurchase,onEdit,onArchive,onPayment}){
+export async function renderDebtDirectory({container,kind,mode,loadSnapshot,isCurrent=()=>true,onBack,onOpen,onAdd,onPurchase,onEdit,onArchive,onPayment,view={query:'',archived:false,limit:20}}){
  if(!['customers','suppliers'].includes(kind))throw Error('قائمة الديون غير صالحة');
  const token=Symbol('directory');tokens.set(container,token);
  const current=()=>container.isConnected&&tokens.get(container)===token&&isCurrent();
  if(!current())return;
- const owner=mode==='owner';let source=null,archived=false,limit=20,generation=0;
+ const owner=mode==='owner';let source=null,generation=0;
  container.innerHTML=controls(kind,owner);
  const list=container.querySelector('#rows'),search=container.querySelector('#search'),summary=container.querySelector('[data-debt-summary]'),more=container.querySelector('#more'),error=container.querySelector('[data-debt-error]'),retry=container.querySelector('[data-debt-retry]');
  const invoke=async(callback,person,button,write=false)=>{
@@ -39,12 +39,14 @@ export async function renderDebtDirectory({container,kind,mode,loadSnapshot,isCu
   try{await callback(person);}catch(failure){if(current())error.textContent=failure?.message||'تعذر إتمام الإجراء؛ أعد المحاولة';}
   finally{if(current()&&button?.isConnected)button.disabled=false;}
  };
+ search.value=view.query;
  function draw(){
   if(!current()||!source)return;
-  const model=debtDirectory(source,kind,{query:search.value,archived,limit});
-  summary.hidden=archived;
+  const model=debtDirectory(source,kind,view);
+  summary.hidden=view.archived;
+  container.querySelectorAll('[data-tab]').forEach(tab=>{const active=(tab.dataset.tab==='archive')===view.archived;tab.classList.toggle('primary',active);tab.setAttribute('aria-pressed',String(active));});
   summary.innerHTML=`<div><small>${kind==='suppliers'?'إجمالي ديون الموردين':'إجمالي ديون الزبائن'}</small><strong class="negative">${money(model.total,2)}</strong></div><div><small>${kind==='suppliers'?'عدد الموردين':'عدد المدينين'}</small><strong>${model.count}</strong></div>`;
-  list.innerHTML=model.rows.map(row=>card(row,kind,owner,archived)).join('')||`<p class="muted debt-directory-empty">${model.empty}</p>`;
+  list.innerHTML=model.rows.map(row=>card(row,kind,owner,view.archived)).join('')||`<p class="muted debt-directory-empty">${model.empty}</p>`;
   more.hidden=!model.remaining;more.textContent=`تحميل المزيد (${model.remaining})`;
   const captured=new Map(source[kind].map(row=>[String(row.id),row]));
   for(const element of list.querySelectorAll('[data-person]')){
@@ -69,10 +71,10 @@ export async function renderDebtDirectory({container,kind,mode,loadSnapshot,isCu
  container.querySelector('[data-add-customer],[data-add-supplier]')?.addEventListener('click',event=>invoke(onAdd,undefined,event.currentTarget,true));
  container.querySelector('[data-new-purchase]')?.addEventListener('click',event=>invoke(onPurchase,undefined,event.currentTarget,true));
  container.querySelectorAll('[data-tab]').forEach(button=>button.onclick=()=>{
-  if(!current())return;archived=button.dataset.tab==='archive';limit=20;
-  container.querySelectorAll('[data-tab]').forEach(tab=>{tab.classList.toggle('primary',tab===button);tab.setAttribute('aria-pressed',String(tab===button));});draw();
+  if(!current())return;view.archived=button.dataset.tab==='archive';view.limit=20;
+  draw();
  });
- search.oninput=()=>{if(current()){limit=20;draw();}};search.onkeydown=event=>{if(current()&&event.key==='Enter'){event.preventDefault();search.blur();}};
- more.onclick=()=>{if(current()){limit+=20;draw();}};retry.onclick=load;
+ search.oninput=()=>{if(current()){view.query=search.value;view.limit=20;draw();}};search.onkeydown=event=>{if(current()&&event.key==='Enter'){event.preventDefault();search.blur();}};
+ more.onclick=()=>{if(current()){view.limit+=20;draw();}};retry.onclick=load;
  await load();
 }

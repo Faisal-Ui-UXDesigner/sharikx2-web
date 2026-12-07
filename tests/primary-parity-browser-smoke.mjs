@@ -83,10 +83,10 @@ try{
       if(name==='sharikx2_owner_path_v1'&&['collect_customer','debt_action'].includes(p.p_action)){
        const {values,request_id}=p.p_payload;
        debt-=Number(values.amount);
-       if(p.p_action==='collect_customer')collections.push({amount:values.amount,note:values.note,created_at:'2026-12-06T10:00:00Z'});
+       if(p.p_action==='collect_customer')collections.push({id:'collection-'+collections.length,customer_id:'c',amount:values.amount,note:values.note,created_at:'2026-12-06T10:00:00Z'});
        else{
         if(values.kind==='transfer')transferred=true;
-        debtActions.push({kind:values.kind,to_customer_id:values.target_id,to_name:'الزبون الثاني',amount:values.amount,reason:values.reason,created_at:'2026-12-06T11:00:00Z'});
+        debtActions.push({id:'action-'+debtActions.length,from_customer_id:'c',sale_id:values.sale_id,kind:values.kind,to_customer_id:values.target_id,to_name:'الزبون الثاني',amount:values.amount,reason:values.reason,created_at:'2026-12-06T11:00:00Z'});
        }
        return {...source,revision:++source.revision,status:'confirmed',request_id,action:p.p_action};
       }
