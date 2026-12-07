@@ -32,6 +32,7 @@ import {renderFaq} from './faq-ui.js';
 import {PRIVACY_UPDATED,PRIVACY_SECTIONS} from './owner-path-privacy.js';
 import {hasActiveSubscription} from './subscription.js';
 import {renderSubscriptionPlans} from './subscription-ui.js';
+import {openSubscriptionRequests} from './subscription-requests-ui.js';
 import {renderMonthlyPlan} from './monthly-plan-ui.js';
 import {openProjectNotifications} from './project-notifications-ui.js';
 import {subscriptionNotice,notificationSignature} from './project-notifications.js';
@@ -199,12 +200,16 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme}){
   const sheetError=(d,text)=>{const n=d.querySelector('[data-sheet-error]');n.textContent=text;n.hidden=false;};
   function plans(){go('my_subscription');}
   function mySubscriptionPage(){
-    frame('<div data-my-subscription></div>');
-    void renderMonthlyPlan({api,projectId:project.id,project,container:app.querySelector('[data-my-subscription]'),isCurrent:()=>alive()&&page==='my_subscription',onPlans:()=>go('plans')});
+    frame('<div data-my-subscription></div><button type="button" class="outline" data-my-subscription-requests>حالة طلبات الاشتراك</button>');
+    const container=app.querySelector('[data-my-subscription]');
+    const current=()=>alive()&&page==='my_subscription'&&container.isConnected;
+    const load=()=>renderMonthlyPlan({api,projectId:project.id,project,container,isCurrent:current,onPlans:()=>go('plans')});
+    on('[data-my-subscription-requests]',()=>openSubscriptionRequests({api,projectId:project.id,mode:'owner',owner:app,ownerPathDevice,isCurrent:current,onRefresh:load}));
+    void load();
   }
   function plansPage(){
     frame('<div data-plans-box></div>');
-    renderSubscriptionPlans({api,container:app.querySelector('[data-plans-box]'),projectId:project.id,mode:'owner',isCurrent:()=>alive()&&page==='plans',onBack:()=>go('my_subscription')}).catch(error=>showError(friendly(error)));
+    renderSubscriptionPlans({api,container:app.querySelector('[data-plans-box]'),projectId:project.id,mode:'owner',ownerPathDevice,isCurrent:()=>alive()&&page==='plans',onBack:()=>go('my_subscription')}).catch(error=>showError(friendly(error)));
   }
   function menu(){
     const d=sheet('الإعدادات',`<p class="muted">${e(project.name||'')}</p>`,[[theme?.mode?.()==='dark'?'الوضع الفاتح':'الوضع الداكن',()=>{theme?.toggle?.();closeSheet();render();}],['تسجيل الخروج من المحل',()=>{closeSheet();onExit();}]]);

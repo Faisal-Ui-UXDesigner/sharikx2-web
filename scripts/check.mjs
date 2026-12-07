@@ -27,6 +27,7 @@ run(['tests/owner-purchase-browser-smoke.mjs']);
 run(['tests/owner-suppliers-browser-smoke.mjs']);
 run(['tests/subscription-details-browser-smoke.mjs']);
 run(['tests/subscription-requests-browser-smoke.mjs']);
+run(['tests/subscription-submit-browser-smoke.mjs']);
 run(['tests/owner-password-browser-smoke.mjs']);
 run(['tests/project-notifications-browser-smoke.mjs']);
 run(['tests/supplier-payment-attachment-browser-smoke.mjs']);

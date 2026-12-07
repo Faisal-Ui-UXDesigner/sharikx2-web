@@ -114,7 +114,7 @@ function shell(){
  releaseShellLayout=bindAppShellLayout(app.querySelector('.native-app'));
  app.querySelector('[data-menu]')?.addEventListener('click',()=>{const dialog=document.createElement('dialog');dialog.innerHTML=`<h2>القائمة</h2><div class="menu-list"><button data-go="settings">الإعدادات</button><button data-logout>تسجيل الخروج</button></div><button data-close class="outline">إغلاق</button>`;app.append(dialog);dialog.showModal();dialog.addEventListener('close',()=>dialog.remove());dialog.querySelector('[data-close]').onclick=()=>dialog.close();dialog.querySelector('[data-logout]').onclick=()=>{api.clearSession();dialog.remove();entry();};dialog.querySelector('[data-go]').onclick=()=>{screen='settings';dialog.remove();shell();};});
  releaseNotificationBell=bindProjectNotificationBell({button:app.querySelector('[data-notifications]'),api,project,mode,readState:notificationReadState,owner:app,isCurrent:()=>revision===epoch});
- app.querySelector('[data-plan]')?.addEventListener('click',()=>openSubscriptionStatus({container:app,project,mode,isCurrent:()=>revision===epoch,onPlans:()=>{screen='plans';shell();}}));
+ app.querySelector('[data-plan]')?.addEventListener('click',()=>openSubscriptionStatus({api,container:app,project,mode,isCurrent:()=>revision===epoch,onPlans:()=>{screen='plans';shell();}}));
  app.querySelector('[data-subscribe]')?.addEventListener('click',()=>{screen='plans';shell();});
  app.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>{screen=b.dataset.page;shell();});
  const content=app.querySelector('#content');content.innerHTML='<div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div>';window.scrollTo({top:0,behavior:'instant'});load(content,revision);

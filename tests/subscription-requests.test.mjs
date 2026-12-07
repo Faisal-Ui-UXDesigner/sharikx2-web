@@ -12,7 +12,8 @@ test('request DTOs are scoped immutable, safely sorted and never carry private i
 });
 test('legacy unrecorded currency stays unknown, never inferred from current USD pricing',()=>{
  for(const currency of [null,undefined])assert.equal(subscriptionRequestRows([{...row(),currency}],projectId,userId)[0].currency,null);
- assert.throws(()=>subscriptionRequestRows([{...row(),currency:'ILS'}],projectId,userId));
+ assert.equal(subscriptionRequestRows([{...row(),currency:'ILS'}],projectId,userId)[0].currency,'ILS');
+ assert.throws(()=>subscriptionRequestRows([{...row(),currency:'JOD'}],projectId,userId));
 });
 test('foreign identities malformed values duplicate rows and unknown states fail closed',()=>{
  for(const change of [{project_id:userId},{requester_id:projectId},{id:'bad'},{status:'active'},{amount:null},{amount:true},{amount:''},{amount:Infinity},{amount:-1},{project_number:123},{created_at:'bad'},{reviewed_at:'bad'}])assert.throws(()=>subscriptionRequestRows([{...row(),...change}],projectId,userId));

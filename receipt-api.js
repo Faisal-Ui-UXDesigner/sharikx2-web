@@ -1,6 +1,6 @@
 import {receiptReference,receiptError,verifiedReceiptBlob,RECEIPT_MAX_BYTES} from './receipt.js';
 
-async function boundedBlob(response,signal){
+export async function readReceiptBlob(response,signal){
  const type=(response.headers.get('Content-Type')||'').split(';')[0].trim().toLowerCase();
  if(!['image/jpeg','image/png','image/webp'].includes(type)){
   await response.body?.cancel();throw receiptError('INVALID_RECEIPT_IMAGE','المرفق ليس صورة JPEG أو PNG أو WebP صالحة');
@@ -10,7 +10,7 @@ async function boundedBlob(response,signal){
  const reader=response.body.getReader(),chunks=[];let size=0,complete=false;
  try{
   while(true){
-   if(signal.aborted)throw new DOMException('Aborted','AbortError');
+   if(signal?.aborted)throw new DOMException('Aborted','AbortError');
    const {done,value}=await reader.read();if(done){complete=true;break;}
    size+=value.byteLength;if(size>RECEIPT_MAX_BYTES)throw receiptError('INVALID_RECEIPT_SIZE','صورة المرفق تتجاوز حد 6 ميجابايت');chunks.push(value);
   }
@@ -43,6 +43,6 @@ export async function downloadReceipt(api,options){
    const message=[401,403].includes(response.status)?'الخادم لا يسمح لهذا الحساب بقراءة الصورة. قد تكون مرفوعة من حساب Android آخر؛ لم تتغير صلاحيات المرفق.':response.status===404?'الصورة غير موجودة أو لا يمكن الوصول إليها بهذا الحساب':'تعذر تحميل صورة المرفق؛ حاول مرة أخرى';
    throw receiptError('RECEIPT_ACCESS_FAILED',message,response.status);
   }
-  const blob=await boundedBlob(response,controller.signal);current();return blob;
+  const blob=await readReceiptBlob(response,controller.signal);current();return blob;
  }finally{clearTimeout(timeout);signal?.removeEventListener('abort',cancel);controller.abort();}
 }

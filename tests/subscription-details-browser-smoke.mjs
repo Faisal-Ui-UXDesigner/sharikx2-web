@@ -21,7 +21,7 @@ try{for(const engine of ['edge','webkit']){
    await show();
   });
   assert.equal(await page.locator('[data-subscription-price]').textContent(),'12.5 $');assert.equal(await page.locator('[role=row]').count(),10);assert.equal(await page.locator('img').count(),0);
-  await page.locator('summary').click();assert.match(await page.locator('.subscription-payment-accounts').textContent(),/لم يُنقل بعد/);await page.locator('.subscription-payment-detail button').first().click();assert.deepEqual(await page.evaluate(()=>copy),['0010200300']);assert.match(await page.locator('[role=status]').textContent(),/تم نسخ/);assert.equal(await page.locator('input[type=file]').count(),0);assert.equal(await page.evaluate(()=>sessionStorage.length),0);
+  await page.locator('summary').click();assert.equal(await page.locator('[data-open-subscription-proof]').count(),0);await page.locator('.subscription-payment-detail button').first().click();assert.deepEqual(await page.evaluate(()=>copy),['0010200300']);assert.match(await page.locator('[role=status]').textContent(),/تم نسخ/);assert.equal(await page.locator('input[type=file]').count(),0);assert.equal(await page.evaluate(()=>sessionStorage.length),0);
   await mkdir(new URL('screenshots/subscription-details/',import.meta.url),{recursive:true});
   for(const theme of ['dark','light']){
    await page.evaluate(async value=>(await import('/theme.js')).createThemeController({document}).set(value),theme);

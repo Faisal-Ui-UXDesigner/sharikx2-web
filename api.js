@@ -53,7 +53,7 @@ export class Api {
     }
     this.assertGeneration(generation);return subscriptionPaymentSettings(rows);
   }
-  subscriptionRequests(projectId){return loadSubscriptionRequests(this,projectId);}
+  subscriptionRequests(projectId,ownerPathDevice){return loadSubscriptionRequests(this,projectId,ownerPathDevice);}
   changeOwnerPassword(projectId,current,next,confirmation,ownerPathDevice){return changeOwnerPassword(this,projectId,current,next,confirmation,ownerPathDevice);}
   constructor(config,storage=null) {
     this.config=config;this.auth=null;this.refreshing=null;this.generation=0;this.storage=storage;this.deviceContext=null;this.deviceEpoch=0;
