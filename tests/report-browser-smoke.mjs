@@ -16,7 +16,7 @@ const setDate=(field,value)=>page.locator(field).evaluate((input,date)=>{
 const deviceId='web-v1-22222222-2222-4222-8222-222222222222';
 await page.addInitScript(id=>localStorage.setItem('sharikx2-device:v1:'+encodeURIComponent('https://fixture.invalid'),id),deviceId);
 page.on('pageerror',error=>errors.push(error.message));
-let active=true,slow=false,malformedDebt=false;
+let active=false,slow=false,malformedDebt=false;
 let holdFinance=false,onFinanceStarted,releaseFinance;
 const product={id:'viewer-item',name:'صنف مشترك',category:'مشروبات',barcode:'5900001',quantity:4,quantity_pieces:4,unit:'piece',sale_price:4,cost_price:2,weighted_unit_cost:2,active:true};
 const finance={revision:7,state:{revenues:[{id:'cashier-0',date:'2026-10-01',amount:999},{id:'cashier-46',date:'2026-10-02',amount:999}],
@@ -148,7 +148,6 @@ try{
   await page.locator('[data-tab=active]').click();
   await page.locator('[data-person="debtor"]').waitFor();
   // Android viewer starts on accounts and sees four read-only destinations.
-  active=false;
   await page.locator('[data-debt-back]').click();
   await page.locator('[data-menu]').click();await page.locator('[data-logout]').click();
   await page.reload();

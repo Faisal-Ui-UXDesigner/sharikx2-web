@@ -4,7 +4,6 @@ import {icon} from './icons.js';
 import {listSkeleton} from './primary-page-ui.js';
 import {REPORT_TYPES, reportPeriod} from './reports.js';
 import {loadSharedReport, reportTimestamp} from './shared-report.js';
-import {hasActiveSubscription} from './subscription.js';
 import {palestineDate} from './financial.js';
 const renderTokens=new WeakMap();
 
@@ -17,11 +16,11 @@ function dateField(attribute,title,value){
   return `<label>${title}<span class="report-date-value" aria-hidden="true"><bdi dir="ltr">${escape(value)}</bdi>${icon('calendar',21)}</span><input ${attribute} type="date" required value="${escape(value)}"></label>`;
 }
 
-function controlsMarkup(state,premium,compact){
+function controlsMarkup(state){
   const filter=state.range?`<label class="report-filter">نوع الحركة<select data-type>${REPORT_TYPES.map(type=>`<option ${state.type===type?'selected':''}>${escape(type)}</option>`).join('')}</select></label>`:'';
-  return `${compact?'':'<h2 data-screen-heading>التقارير</h2>'}${compact?'':`
-    <div class="tabs report-tabs"><button data-mode="day" class="${state.range?'':'primary'}" aria-pressed="${!state.range}">يوم واحد</button><button data-mode="range" class="${state.range?'primary':''}" aria-pressed="${state.range}">${premium?'فترة':'فترة 🔒'}</button></div>
-    <button class="primary report-accounts" data-accounts>فتح الحسابات المالية</button>`}
+  return `<h2 data-screen-heading>التقارير</h2>
+    <div class="tabs report-tabs"><button data-mode="day" class="${state.range?'':'primary'}" aria-pressed="${!state.range}">يوم واحد</button><button data-mode="range" class="${state.range?'primary':''}" aria-pressed="${state.range}">فترة</button></div>
+    <button class="primary report-accounts" data-accounts>فتح الحسابات المالية</button>
     <section class="panel report-date-panel"><h3>${state.range?'تقرير الفترة':'تقرير اليوم'}</h3><div class="report-dates">${dateField('data-start',state.range?'من':'التاريخ',state.start)}${state.range?dateField('data-end','إلى',state.end):''}</div>${filter}</section>
     <div data-summary>${listSkeleton("جارٍ تحميل التقرير")}</div><h2 data-report-heading hidden>سجل العمليات</h2><section data-days></section>`;
 }
@@ -38,7 +37,7 @@ function movementMarkup(row,index) {
   return `<button type="button" class="panel report-operation" data-report-operation="${index}"><h3>${escape(row.title)}</h3><p class="muted small"><bdi dir="ltr">${escape(row.at)}</bdi></p><strong class="${row.amount<0?'negative':''}">${money(row.amount)}</strong></button>`;
 }
 
-export async function renderReports({api, project, container, state, isCurrent = () => true, onAccounts, onPlans, headingActions}) {
+export async function renderReports({api, project, container, state, isCurrent = () => true, onAccounts, headingActions}) {
   if(headingActions||Number(project.accounting_version)===2)return renderNativeReports({api,project,container,state,isCurrent,headingActions});
   const token=Symbol('report');renderTokens.set(container,token);
   const mounted=()=>container.isConnected&&renderTokens.get(container)===token&&isCurrent();
@@ -46,27 +45,12 @@ export async function renderReports({api, project, container, state, isCurrent =
   async function draw() {
     const request = ++generation;
     if (!mounted()) return;
-    const premium = hasActiveSubscription(project);
-    if (!premium) state.range = false;
     const current = () => mounted() && request === generation;
-    container.innerHTML = controlsMarkup(state,premium,!!headingActions);
-    if(headingActions){
-      headingActions.innerHTML=`<button type="button" class="report-period-action" data-mode="${state.range?'day':'range'}" aria-label="${premium?(state.range?'العودة إلى تقرير اليوم':'فتح تقارير الفترة'):'تقارير الفترة، متاحة للمشتركين'}" aria-pressed="${state.range}">${icon('calendar',22)}${premium?'':'<small aria-hidden="true">🔒</small>'}</button>`;
-    }
-    container.querySelector('[data-accounts]')?.addEventListener('click', ()=>{if(current())onAccounts();});
-    [...container.querySelectorAll('[data-mode]'),...(headingActions?.querySelectorAll('[data-mode]')||[])].forEach(button => button.onclick = () => {
+    container.innerHTML = controlsMarkup(state);
+    container.querySelector('[data-accounts]').onclick=()=>{if(current())onAccounts?.();};
+    container.querySelectorAll('[data-mode]').forEach(button => button.onclick = () => {
       if(!current())return;
       const range = button.dataset.mode === 'range';
-      if (range && !hasActiveSubscription(project)) {
-        if(container.querySelector('dialog[open]'))return;
-        const dialog = document.createElement('dialog');
-        dialog.innerHTML = '<h2>تقارير الفترة</h2><p>مشاهدة تقرير مجمّع بين تاريخين متاحة مع الاشتراك الشهري. يمكنك الاستمرار بمشاهدة تقرير يوم واحد مجانًا.</p><div class="actions"><button class="primary" data-plans>الاشتراك الآن</button><button data-close>إغلاق</button></div>';
-        container.append(dialog); dialog.showModal();
-        dialog.querySelector('[data-close]').onclick = () => dialog.remove();
-        dialog.querySelector('[data-plans]').onclick = () => {dialog.remove(); if(current())onPlans();};
-        dialog.addEventListener('close',()=>dialog.remove(),{once:true});
-        return;
-      }
       state.range = range;
       if (!range) state.end = state.start;
       draw();

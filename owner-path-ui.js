@@ -41,6 +41,7 @@ import {openOwnerAccountManager} from './owner-account-manager-ui.js';
 import {renderOwnerAccounts} from './owner-accounts-ui.js';
 import {ownerPartnersMarkup,renderOwnerPartnerHistory} from './owner-partners-ui.js';
 import {movementGroups,movements,approvedWithdrawal,exitBalance,partnerMovementValues,partnerMovementReview} from './owner-partner-movements.js';
+import {mountApprovalLedger} from './owner-approval-ledger-ui.js';
 import {openOwnerApprovals} from './owner-approval-ui.js';
 import {renderOwnerHistory} from './owner-operation-history-ui.js';
 import {openOwnerSaleReturn} from './owner-sale-return-ui.js';
@@ -199,11 +200,11 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme}){
   function plans(){go('my_subscription');}
   function mySubscriptionPage(){
     frame('<div data-my-subscription></div>');
-    void renderMonthlyPlan({api,projectId:project.id,container:app.querySelector('[data-my-subscription]'),isCurrent:()=>alive()&&page==='my_subscription',onPlans:()=>go('plans')});
+    void renderMonthlyPlan({api,projectId:project.id,project,container:app.querySelector('[data-my-subscription]'),isCurrent:()=>alive()&&page==='my_subscription',onPlans:()=>go('plans')});
   }
   function plansPage(){
     frame('<div data-plans-box></div>');
-    renderSubscriptionPlans({api,container:app.querySelector('[data-plans-box]'),projectId:project.id,mode:'owner',isCurrent:()=>alive()&&page==='plans',onBack:()=>go('cashier')}).catch(error=>showError(friendly(error)));
+    renderSubscriptionPlans({api,container:app.querySelector('[data-plans-box]'),projectId:project.id,mode:'owner',isCurrent:()=>alive()&&page==='plans',onBack:()=>go('my_subscription')}).catch(error=>showError(friendly(error)));
   }
   function menu(){
     const d=sheet('الإعدادات',`<p class="muted">${e(project.name||'')}</p>`,[[theme?.mode?.()==='dark'?'الوضع الفاتح':'الوضع الداكن',()=>{theme?.toggle?.();closeSheet();render();}],['تسجيل الخروج من المحل',()=>{closeSheet();onExit();}]]);
@@ -877,9 +878,17 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme}){
       const remaining=exitBalance(state.profit?.exit_balances?.find(exit=>exit.partner_id===values.partner_id));
       body+=`<section class="op-card approval-review-card"><h3>${e(name(values.partner_id)||'الشريك السابق')}</h3>${line(remaining<0?'المبلغ المحصّل':'المبلغ المدفوع',values.amount)}<div class="op-row"><span>الحساب</span><b>${e(accountName(values.account_id)||'غير متاح')}</b></div></section>`;
     }
-    const label=kind==='approve'?'اعتماد حسابات الفترة':kind==='exit'?'تأكيد خروج الشريك':'تأكيد بعد المراجعة';
+    const label=kind==='approve'?'متابعة الاعتماد':kind==='exit'?'تأكيد خروج الشريك':'تأكيد بعد المراجعة';
+    const priorCutoff=kind==='approve'&&Array.isArray(state.finance_events)
+      ?state.finance_events.filter(event=>event.kind==='approve').map(event=>event.snapshot?.review?.cutoff_at).filter(at=>at&&Number.isFinite(Date.parse(at))).sort((a,b)=>Date.parse(b)-Date.parse(a))[0]??null
+      :undefined;
+    if(kind==='approve'&&priorCutoff!==undefined)body+=`<section class="op-card"><h3>حركات الفترة</h3><p class="muted small">${priorCutoff?'من بعد آخر اعتماد '+e(timestamp(priorCutoff)):'من بداية التسجيل'} · سجل للقراءة، ونتيجة المراجعة من الخادم.</p><div data-approval-review-ledger></div></section>`;
     frame(body,`<button class="primary" data-commit ${movement?.blocked?'disabled':''}>${label}</button><button class="ghost" data-cancel>إلغاء المراجعة</button>`);
-    on('[data-commit]',()=>{if(movement?.blocked)return;if(kind==='approve')return commitApproval();
+    if(kind==='approve'&&priorCutoff!==undefined){
+      const host=app.querySelector('[data-approval-review-ledger]');
+      mountApprovalLedger({api,host,owner:app,projectId:project.id,isCurrent:()=>alive()&&host.isConnected,review:{start:priorCutoff,end:preview.cutoff_at}});
+    }
+    on('[data-commit]',()=>{if(movement?.blocked)return;if(kind==='approve')return sheet('اعتماد نتائج الفترة؟','<p>راح تعتمد نتائج الفترة حسب المراجعة اللي قدامك.</p>',[['اعتماد النتائج',()=>{closeSheet();commitApproval();}],['رجوع',closeSheet]]);
       run(flow.commitFinance,()=>{say('تم تسجيل العملية مرة واحدة');reload(origin);});
     });
     on('[data-cancel]',()=>run(async()=>{await flow.cancel();return flow.load();},v=>{state=v;page=origin;render();}));
@@ -892,7 +901,7 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme}){
     },({receipt,latest})=>{
       page='accounts';state=latest||flow.snapshot();render();
       if(latest?.finance_events?.some(event=>event.kind==='approve'&&event.request_id===receipt.request_id)){
-        openOwnerApprovals({owner:app,state:latest,project,requestId:receipt.request_id,isCurrent:()=>alive()&&page==='accounts'});
+        openOwnerApprovals({api,owner:app,state:latest,project,requestId:receipt.request_id,isCurrent:()=>alive()&&page==='accounts'});
       }else{
         sheet('تم اعتماد الحسابات','<p>الاعتماد محفوظ. يمكنك فتح ملفه من سجل الاعتمادات بعد تحديث الحسابات.</p>',[['تم',()=>reload('accounts')]]);
       }
@@ -909,7 +918,7 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme}){
     void renderOwnerAccounts({container:app.querySelector('[data-owner-accounts]'),api,project,state,
       isCurrent:()=>alive()&&page==='accounts'&&!busy,
       onApprove:()=>prepareFinance({},'approve'),
-      onHistory:()=>openOwnerApprovals({owner:app,state,project,isCurrent:()=>alive()&&page==='accounts'}),
+      onHistory:()=>openOwnerApprovals({api,owner:app,state,project,isCurrent:()=>alive()&&page==='accounts'}),
       onManage:manageAccounts,onTransfer:api.config?.transfers?()=>manageAccounts('transfer'):undefined,
       onCustomers:()=>openDebts('customers'),onSuppliers:()=>openDebts('suppliers')});
   }

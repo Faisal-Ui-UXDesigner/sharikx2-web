@@ -8,8 +8,11 @@ test('native payment settings trim whitelisted fields, preserve leading zeros an
  const row={subscription_price_usd:'12.50',bank_name:' بنك ',bank_account_number:' 00102 ',bank_iban:' PS00 ',bank_phone:' 05900 ',wallet_name:' محفظة ',wallet_phone:' 00099 ',updated_by:'not-exposed'},value=subscriptionPaymentSettings([row]);
  assert.equal(value.price,12.5);assert.equal(value.currency,'USD');assert.equal(subscriptionPrice(value),'12.5 $');assert.equal(value.bank_account_number,'00102');assert.equal(value.wallet_phone,'00099');assert.equal(value.updated_by,undefined);assert.ok(Object.isFrozen(value));assert.equal(row.bank_name,' بنك ');
 });
-test('native empty row and nonpositive price use ten dollars without inventing bank details',()=>{
- for(const rows of [[],[{}],[{subscription_price_usd:0}],[{subscription_price_usd:-2}]]){const value=subscriptionPaymentSettings(rows);assert.equal(subscriptionPrice(value),'10 $');assert.equal(value.bank_account_number,'');assert.equal(value.wallet_phone,'');}
+test('native current ILS price takes priority and legacy USD stays supported',()=>{
+ assert.equal(subscriptionPrice(subscriptionPaymentSettings([])),'30 ₪');
+ assert.equal(subscriptionPrice(subscriptionPaymentSettings([{subscription_price_ils:35,subscription_price_usd:10}])),'35 ₪');
+ assert.equal(subscriptionPrice(subscriptionPaymentSettings([{subscription_price_ils:0}])),'30 ₪');
+ for(const rows of [[{}],[{subscription_price_usd:0}],[{subscription_price_usd:-2}]]){const value=subscriptionPaymentSettings(rows);assert.equal(subscriptionPrice(value),'10 $');assert.equal(value.bank_account_number,'');assert.equal(value.wallet_phone,'');}
 });
 test('malformed settings never silently display stale transfer destinations',()=>{
  for(const value of [null,{},[null],[{},{}],[[]],[{subscription_price_usd:'bad'}],[{subscription_price_usd:Infinity}],[{subscription_price_usd:true}],[{bank_account_number:123}],[{wallet_name:{}}]])assert.throws(()=>subscriptionPaymentSettings(value));

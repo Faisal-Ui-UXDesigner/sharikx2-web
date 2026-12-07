@@ -37,7 +37,7 @@ try{for(const engine of ['edge','webkit']){
     if(id!==source.project_id)throw Error('Foreign project');
     if(failDaily)throw Error('تعذر قراءة تكلفة البضاعة');
     if(holdDaily&&table==='sales')await new Promise(resolve=>window.releaseDaily=resolve);
-    return table==='sales'?[{id:'s',status:'completed',total:'5',cost_total:'2',created_at:'2026-11-06T10:00:00Z',returns:[]}]:[];
+    return table==='sales'?[{id:'s',project_id:id,sale_number:2,status:'completed',total:'5',cost_total:'2',completed_at:'2026-11-06T10:00:00Z',created_at:'2026-11-06T10:00:00Z',returns:[]}]:[];
    }};
    window.project={id:source.project_id,name:'محل الاختبار',currency:'ILS'};
    window.dispose=mountOwnerPath({app:document.querySelector('#app'),api,project,onExit:()=>{},notice:()=>{}});
@@ -82,10 +82,15 @@ try{for(const engine of ['edge','webkit']){
   await page.locator('[data-nav=accounts]').click();await page.locator('[data-owner-approve]').click();
   await page.getByRole('heading',{name:'مراجعة نتائج الفترة'}).waitFor();
   assert.equal(await page.evaluate(()=>calls.some(call=>call.p?.p_action==='commit_finance')),false);
-  await page.locator('[data-commit]').evaluate(button=>{button.click();button.click();});
+  await page.locator('[data-commit]').click();
+  await page.getByRole('button',{name:'اعتماد النتائج',exact:true}).waitFor();
+  assert.equal(await page.evaluate(()=>calls.some(call=>call.p?.p_action==='commit_finance')),false);
+  await page.getByRole('button',{name:'اعتماد النتائج',exact:true}).evaluate(button=>{button.click();button.click();});
   await page.getByRole('heading',{name:'تم اعتماد الحسابات'}).waitFor();
   assert.equal(await page.evaluate(()=>calls.filter(call=>call.p?.p_action==='commit_finance').length),1);
   assert.equal(await page.locator('[data-export-result]').isVisible(),true);
+  await page.locator('[data-approved-ledger] summary').first().click();
+  await page.locator('[data-approved-ledger] [data-approval-operation]').filter({hasText:'مبيعة #2'}).waitFor();
   console.log(`PASS ${engine}: actual owner accounts daily cost/profit and read retry, immutable saved-approval history/names, downloaded valid 18-sheet SpreadsheetML and text share without new RPC/storage, unavailable-history and stale-navigation safety, light/dark 320/390/1440; synthetic only`);
  }finally{await browser.close();}
 }}finally{await preview.close();}

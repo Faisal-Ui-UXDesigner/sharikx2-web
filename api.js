@@ -43,7 +43,14 @@ export class Api {
   uploadPaymentReceipt(intent,file){return uploadPaymentReceipt(this,intent,file);}
   paymentReceiptRecord(scope,id,amount){return paymentReceiptRecord(this,scope,id,amount);}
   async subscriptionPaymentSettings(){
-    const generation=this.generation,rows=await this.request(SUBSCRIPTION_SETTINGS_PATH,{cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer'});
+    const generation=this.generation,options={cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer'};
+    let rows;
+    try{rows=await this.request(SUBSCRIPTION_SETTINGS_PATH,options);}
+    catch(error){
+      this.assertGeneration(generation);
+      if(error.status!==400||!/subscription_price_ils/.test(error.message))throw error;
+      rows=await this.request(SUBSCRIPTION_SETTINGS_PATH.replace('subscription_price_ils,',''),options);
+    }
     this.assertGeneration(generation);return subscriptionPaymentSettings(rows);
   }
   subscriptionRequests(projectId){return loadSubscriptionRequests(this,projectId);}

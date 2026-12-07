@@ -1,9 +1,10 @@
 import {escape,timestamp,money} from './ui.js';
 import {currencySymbol} from './currency.js';
 import {ownerApprovalHistory,ownerApprovalText} from './owner-approval-history.js';
+import {mountApprovalLedger} from './owner-approval-ledger-ui.js';
 import {ownerApprovalWorkbook,ownerApprovalResultWorkbook} from './owner-approval-workbook.js';
 
-export function openOwnerApprovals({owner,state,project,isCurrent=()=>true,requestId}){
+export function openOwnerApprovals({api,owner,state,project,isCurrent=()=>true,requestId}){
  if(!owner.isConnected||!isCurrent()||owner.querySelector('.owner-approvals-dialog'))return;
  const dialog=document.createElement('dialog');dialog.className='owner-approvals-dialog';
  let ended=false,busy=false,selected=null,list;
@@ -20,16 +21,17 @@ export function openOwnerApprovals({owner,state,project,isCurrent=()=>true,reque
   if(selected===null){
    try{list=ownerApprovalHistory(state,project.id);}
    catch(value){error(value.message);return;}
-   body.innerHTML=list.map((row,index)=>`<button type="button" class="outline owner-approval-entry" data-approval-index="${index}"><b>اعتماد الفترة</b><small>${escape(timestamp(row.at))}</small></button>`).join('')||'<p>لا توجد اعتمادات مسجلة بعد.</p>';
+   body.innerHTML=list.map((row,index)=>`<button type="button" class="outline owner-approval-entry" data-approval-index="${index}"><b>اعتماد الفترة</b><small>${escape(timestamp(row.cutoff??row.at))}</small></button>`).join('')||'<p>لا توجد اعتمادات مسجلة بعد.</p>';
    body.querySelectorAll('[data-approval-index]').forEach(button=>button.onclick=()=>{if(current()&&!busy){selected=list[Number(button.dataset.approvalIndex)];draw();}});
    return;
   }
   const row=(label,value)=>`<div class="op-row"><span>${escape(label)}</span><b>${escape(value)}</b></div>`;
-  const result=selected.event.snapshot.result;
-  body.innerHTML=`<section class="op-card"><h3>بيانات الاعتماد</h3>${row('تاريخ الاعتماد',timestamp(selected.at))}${row('الحسابات حتى',selected.cutoff===null?'غير محفوظ':timestamp(selected.cutoff))}</section>
+  const {result,export_data:source}=selected.event.snapshot;
+  body.innerHTML=`<section class="op-card"><h3>بيانات الاعتماد</h3>${row('تاريخ الاعتماد',timestamp(selected.at))}${source?row('بداية الفترة',source.previous_cutoff_at?timestamp(source.previous_cutoff_at):'من بداية التسجيل'):''}${row('الحسابات حتى',selected.cutoff===null?'غير محفوظ':timestamp(selected.cutoff))}</section>
    <section class="op-card"><h3>نتيجة الفترة</h3>${row('صافي النتيجة',result.gross_profit==null?'غير محفوظ':money(result.gross_profit,2))}${result.retained_change==null?'':row('حصة المحل من نتيجة الفترة',money(result.retained_change,2))}${selected.retained===null?'':row('حصة المحل المتجمعة',money(selected.retained,2))}</section>
-   ${selected.partners.map(partner=>`<section class="op-card"><h3>${escape(partner.name)}</h3>${partner.values.map(value=>row(value.label,money(value.amount,2))).join('')}</section>`).join('')}<p class="muted small">الأرصدة كما كانت وقت الاعتماد.</p>`;
-  actions.innerHTML='<button type="button" class="primary" data-export-result>حفظ ملف Excel</button><button type="button" class="outline" data-share-approval>مشاركة الملخص</button><button type="button" class="outline" data-export-approval>حفظ نسخة التدقيق</button><button type="button" class="outline" data-approval-back>الرجوع للسجل</button>';
+   ${selected.partners.map(partner=>`<section class="op-card"><h3>${escape(partner.name)}</h3>${partner.values.map(value=>row(value.label,money(value.amount,2))).join('')}</section>`).join('')}<p class="muted small">الأرصدة كما كانت وقت الاعتماد.</p>${source?'<h3>سجل الحركات المحفوظ</h3><p class="muted small">المبالغ من لقطة الاعتماد. فتح العملية يعرض سجلها الحالي.</p><div data-approved-ledger></div>':''}`;
+  mountApprovalLedger({api,host:body.querySelector('[data-approved-ledger]'),owner:dialog,projectId:project.id,source,isCurrent:current});
+  actions.innerHTML='<button type="button" class="primary" data-export-result>حفظ ملف Excel</button><button type="button" class="outline" data-share-file hidden>مشاركة ملف Excel</button><button type="button" class="outline" data-share-approval>مشاركة الملخص</button><button type="button" class="outline" data-export-approval>حفظ نسخة التدقيق</button><button type="button" class="outline" data-approval-back>الرجوع للسجل</button>';
   actions.querySelector('[data-approval-back]').onclick=()=>{if(current()&&!busy){selected=null;draw();}};
   function download(build){
    if(!current()||busy)return;busy=true;error('');let url,link;
@@ -41,6 +43,20 @@ export function openOwnerApprovals({owner,state,project,isCurrent=()=>true,reque
    finally{link?.remove();if(url)setTimeout(()=>URL.revokeObjectURL(url),2000);busy=false;}
   }
   actions.querySelector('[data-export-result]').onclick=()=>download(ownerApprovalResultWorkbook);
+  const shareFile=actions.querySelector('[data-share-file]');
+  shareFile.hidden=typeof navigator.share!=='function'||typeof navigator.canShare!=='function'||typeof File!=='function';
+  shareFile.onclick=async()=>{
+   if(!current()||busy)return;
+   busy=true;shareFile.disabled=true;error('');
+   try{
+    const data=ownerApprovalResultWorkbook(selected.event,{projectId:project.id,currency:currencySymbol(project.currency),projectName:project.name});
+    const files=[new File(data.content,data.filename,{type:data.type})];
+    if(!navigator.canShare({files}))throw Error('UNSUPPORTED_FILE_SHARE');
+    await navigator.share({title:'اعتماد حسابات الفترة',files});
+   }catch(value){if(current()&&value?.name!=='AbortError')error('تعذرت مشاركة الملف. يمكنك تنزيله.');}
+   finally{busy=false;if(current())shareFile.disabled=false;}
+  };
+
   actions.querySelector('[data-export-approval]').onclick=()=>download(ownerApprovalWorkbook);
   actions.querySelector('[data-share-approval]').onclick=async()=>{
    if(!current()||busy)return;busy=true;error('');

@@ -407,3 +407,8 @@
 
 .owner-operation-dialog h4{margin:12px 0 4px;font-size:14px}
 .owner-operation-dialog [data-selected-return]{scroll-margin-block:86px 20px;outline:2px solid var(--primary);outline-offset:-2px}
+
+[data-approved-ledger],[data-approval-ledger-body]{display:grid;gap:8px}
+:is([data-approved-ledger],[data-approval-ledger-body]) .op-row>span{display:grid;min-width:0;gap:4px}
+:is([data-approved-ledger],[data-approval-ledger-body]) button{min-height:40px;text-align:start;padding:6px 10px;white-space:normal}
+.monthly-plan-hero [data-plan-remaining]{font-size:clamp(26px,6vw,48px)}

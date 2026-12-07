@@ -57,12 +57,12 @@ try{for(const engine of ['edge','webkit']){
   await report.locator('[data-mode=range]').click();await page.waitForFunction(()=>releases.length===22);
   await page.evaluate(()=>{hold=false;releases.splice(11).forEach(fn=>fn());});await report.locator('.report-net').waitFor();
   await page.evaluate(async()=>{releases.forEach(fn=>fn());await old;});assert.equal(await report.locator('[data-end]').count(),1);
-  await page.evaluate(()=>showPlan());assert.match(await report.innerText(),/10 مبيعة متبقية/);assert.equal(await report.locator('progress').getAttribute('value'),'590');
+  await page.evaluate(()=>showPlan());assert.match(await report.innerText(),/10 مبيعة متبقية/);assert.equal(await report.locator('progress').getAttribute('value'),'10');
   for(const theme of ['light','dark']){
    await page.evaluate(async theme=>(await import('/theme.js')).createThemeController({document}).set(theme),theme);
    for(const width of [320,390,1440]){await page.setViewportSize({width,height:844});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);}
   }
-  await page.evaluate(()=>{usage.paid=true;usage.expires_at='2026-12-05T08:00:00Z';return showPlan();});assert.match(await report.innerText(),/متبقي 3 يوم/);assert.equal(await report.locator('[data-plan-upgrade]').getAttribute('class'),'primary');
+  await page.evaluate(()=>{usage.paid=true;usage.expires_at='2026-12-05T08:00:00Z';return showPlan();});assert.match(await report.innerText(),/باقي 3 يوم/);assert.equal(await report.locator('[data-plan-upgrade]').getAttribute('class'),'primary');
   await page.evaluate(()=>{usage.expires_at='2026-12-06T08:00:00Z';return showPlan();});assert.equal(await report.locator('[data-plan-upgrade]').getAttribute('class'),'outline');
   await page.setViewportSize({width:390,height:844});await mkdir('tests/screenshots/native-report-plan',{recursive:true});await page.screenshot({path:`tests/screenshots/native-report-plan/${engine}-paid.png`,fullPage:true});
   await page.evaluate(()=>{fail=true;return showPlan();});assert.equal(await report.locator('[data-plan-upgrade]').count(),0);assert.match(await report.locator('[role=alert]').innerText(),/قراءة مرفوضة/);
