@@ -207,3 +207,9 @@
 .subscription-submit-dialog [data-image-preview] img{display:block;max-width:100%;max-height:35dvh;object-fit:contain;margin-inline:auto}
 .subscription-submit-dialog .actions{flex-wrap:wrap}
 .subscription-submit-dialog :is([role=alert],[data-proof-status]):empty{display:none}
+
+[data-my-subscription-summary]{display:grid;gap:10px}
+[data-my-subscription-summary] h2{margin:0}
+[data-latest-subscription-status]{display:grid;gap:4px}
+[data-saved-subscription-request]:empty{display:none}
+[data-saved-subscription-request] button{width:100%}

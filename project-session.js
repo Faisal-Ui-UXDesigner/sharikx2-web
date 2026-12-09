@@ -8,8 +8,8 @@ import {createDeviceRegistration} from './device-registration.js';
 
 const KEY = 'sharikx2-open-project-v1';
 
-export function rememberProject(storage, project, role) {
-  try { storage?.setItem(KEY, JSON.stringify({project, role})); } catch {}
+export function rememberProject(storage, project, role, backendScope) {
+  try { storage?.setItem(KEY, JSON.stringify({project, role, backendScope})); } catch {}
 }
 export function forgetProject(storage) {
   try { storage?.removeItem(KEY); } catch {}

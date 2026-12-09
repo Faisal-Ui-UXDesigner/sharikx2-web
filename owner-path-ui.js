@@ -32,7 +32,8 @@ import {renderFaq} from './faq-ui.js';
 import {PRIVACY_UPDATED,PRIVACY_SECTIONS} from './owner-path-privacy.js';
 import {hasActiveSubscription} from './subscription.js';
 import {renderSubscriptionPlans} from './subscription-ui.js';
-import {openSubscriptionRequests} from './subscription-requests-ui.js';
+import {mountSubscriptionRequestSummary,openSubscriptionRequests} from './subscription-requests-ui.js';
+import {openSubscriptionSubmission} from './subscription-submit-ui.js';
 import {renderMonthlyPlan} from './monthly-plan-ui.js';
 import {openProjectNotifications} from './project-notifications-ui.js';
 import {subscriptionNotice,notificationSignature} from './project-notifications.js';
@@ -47,7 +48,7 @@ import {openOwnerApprovals} from './owner-approval-ui.js';
 import {renderOwnerHistory} from './owner-operation-history-ui.js';
 import {openOwnerSaleReturn} from './owner-sale-return-ui.js';
 import {renderOwnerPurchase} from './owner-purchase-ui.js';
-import {ownerPurchaseSettlementSupported} from './owner-purchase.js';
+import {ownerPurchaseBreakdown,ownerPurchaseSettlementSupported} from './owner-purchase.js';
 import {openOwnerSalePicker} from './owner-sale-picker-ui.js';
 import {productListContent} from './product-list-ui.js';
 import {renderOwnerSuppliers} from './owner-suppliers-ui.js';
@@ -58,6 +59,7 @@ import {debtDirectory} from './debt-directory.js';
 import {cashierActions,cashierHeading,cashierPlan,listSkeleton,primaryHeading,primaryNavigation} from './primary-page-ui.js';
 import {renderInventory} from './inventory-ui.js';
 import {createInventoryViewStore} from './inventory-view-state.js';
+import {browserOffline,createOwnerOfflineTrade,offlineTradeError,offlineTradeLabel,offlineTradePendingMessage} from './owner-offline-trade.js';
 import {catalogDraftKey,createOwnerInventoryCatalog} from './owner-inventory-catalog.js';
 
 const openingMoney=v=>v===null||v===undefined||v===''?'—':fmt(v,7);
@@ -71,8 +73,11 @@ const dec=v=>{const n=Number(v);return Number.isFinite(n)?n:0;};
 const sum2=values=>decimalSum(values.map(dec));
 const saleTotalLabel=(subtotal,raw)=>{try{return m(ownerSaleTotal(subtotal,number(raw||'0',2,'1000000000000')));}catch{return 'راجع الخصم';}};
 
-export function mountOwnerPath({app,api,project,onExit,notice,theme}){
+export function mountOwnerPath({app,api,project,onExit,notice,theme,offlineShell=false}){
+  const localMode=()=>offlineShell||browserOffline();
   const device=deviceId(api),flow=createOwnerPath({api,project:project.id,device});
+  const offline=createOwnerOfflineTrade({api,project:project.id,device});
+  let syncError='';
   const devices=createOwnerDeviceControl({api,projectId:project.id,deviceId:device,storage:window.localStorage});
   const moneyFlow=createOpeningMoney({api,project:project.id,device}),stockFlow=createOpeningStock({api,project:project.id,device});
   let reportState=createReportState(),debtData=null,deviceInfo=null;
@@ -98,9 +103,15 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme}){
     if(!deviceInfo?.is_active)throw new Error('DEVICE_CONTROL_REQUIRED');
     return flow.load();
   }
+  function requireOnlineWrite(){
+    if(localMode())throw Error('هذه العملية تحتاج اتصالًا بالخادم.');
+    if(offline.hasPending())throw Error(offlineTradePendingMessage);
+  }
   async function beforeCatalogWrite(isCurrent){
     if(!isCurrent())throw Error('تغيّرت الشاشة. افتح البضاعة وحاول مجددًا.');
+    requireOnlineWrite();
     const generation=api.generation,fresh=await guardedLoad();
+    requireOnlineWrite();
     if(!isCurrent()||api.generation!==generation)throw Error('تغيّرت الشاشة. افتح البضاعة وحاول مجددًا.');
     state=fresh;
     if(fresh.pending)throw Error('تحقق من نتيجة الطلب السابق أولاً.');
@@ -113,7 +124,7 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme}){
     const controls=[...app.querySelectorAll('button,input,select')];
     for(const node of controls){const lock=controlLocks.get(node)||{count:0,disabled:node.disabled};lock.count++;controlLocks.set(node,lock);node.disabled=true;}
     try{const value=await work();if(!alive()||revision!==runRevision)return;busy=false;loading(false);await done?.(value);}
-    catch(error){if(!alive()||revision!==runRevision)return;busy=false;loading(false);if(deviceError(error)){page='device';closeSheet();render();return;}try{state=flow.snapshot();}catch{try{state=flow.cached();}catch{}}render();showError(friendly(error));}
+    catch(error){if(!alive()||revision!==runRevision)return;busy=false;loading(false);if(deviceError(error)){page='device';closeSheet();render();return;}try{state=flow.snapshot();}catch{try{state=flow.offlineCached();}catch{}}render();showError(friendly(error));}
     finally{
       // A read may open a sheet without replacing its parent. Restore that
       // parent's original disabled states; nested reloads retain their own lock.
@@ -121,9 +132,49 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme}){
       if(alive()&&revision===runRevision){busy=false;loading(false);}
     }
   }
-  const reload=target=>{page=target;closeSheet();run(guardedLoad,value=>{state=value;render();});};
-  const go=target=>{page=target;closeSheet();render();window.scrollTo(0,0);};
+  const reload=target=>{page=target;closeSheet();run(localMode()?flow.offlineCached:guardedLoad,value=>{state=value;render();resumeOffline();});};
+  const go=target=>{page=target;closeSheet();render();window.scrollTo(0,0);resumeOffline();};
   const post=(action,values,target)=>run(()=>flow.command(action,values),()=>{say('تم الحفظ');reload(target);});
+
+  const syncPages=()=>['cashier','history','inventory'].includes(page);
+  function resumeOffline(){
+    if(!alive()||busy||browserOffline()||document.visibilityState==='hidden'||app.querySelector('dialog[open]')||!syncPages())return;
+    if(offlineShell){window.location.reload();return;}
+    const pending=offline.rows().length>0;
+    if(!pending&&!state?.local_only)return;
+    run(async()=>{
+      syncError='';
+      if(!pending)return guardedLoad();
+      try{return await offline.sync(guardedLoad);}
+      catch(error){syncError=offlineTradeError(error);return null;}
+    },fresh=>{
+      if(fresh){state=fresh;if(pending)say('تمت مزامنة العمليات المحفوظة');}
+      render();
+    });
+  }
+  function offlineBanner(){
+    if(!syncPages())return '';
+    const count=offline.rows().length;
+    if(!count&&!localMode())return '';
+    return `<section class="op-card offline-trade-banner" role="status">
+      <b>${count?`عمليات بانتظار المزامنة (${count})`:'أنت دون اتصال'}</b>
+      <p class="muted">${e(syncError||(localMode()?'تُعرض آخر بيانات مؤكدة. العمليات المحفوظة هنا تُرسل عند عودة الاتصال.':'العمليات محفوظة على هذا المتصفح بانتظار تأكيد الخادم.'))}</p>
+      ${count?'<button type="button" class="outline" data-sync-offline>مزامنة الآن</button>':''}</section>`;
+  }
+  function pendingHistory(){
+    return offline.rows().map(({action,values,recorded_at})=>{
+      const amount=action==='sale'?ownerSaleTotal(ownerSaleSubtotal(values.items),values.discount):
+        action==='purchase'?ownerPurchaseBreakdown(values.items,values.fraction_settlement_version===1).total:values.amount;
+      const label=values.category==='daily_wage'?'يوميات':offlineTradeLabel(action);
+      return `<article class="op-card offline-trade-operation"><div class="op-row"><b>${e(label)}</b><bdi>${e(m(amount))}</bdi></div>
+        <div class="op-row"><small class="muted"><bdi>${e(timestamp(recorded_at))}</bdi></small>${pill('بانتظار المزامنة')}</div></article>`;
+    }).join('');
+  }
+  function queueCashier(action,values,drafts={}){
+    return run(()=>offline.enqueue(state,action,values,drafts),()=>{
+      closeSheet();say('حُفظت العملية على هذا المتصفح بانتظار المزامنة.');go('cashier');
+    });
+  }
 
   // ---------- shared pieces ----------
   const title=()=>({setup:'جهّز محلك',money:'الفلوس',goods:'البضاعة الموجودة',debts:'ديون قديمة',partners:'جهّز محلك',capital:'جهّز محلك',retained:'جهّز محلك',review:state?.opening_locked?'مراجعة أرقام البداية':'مراجعة محلك',sale:'مبيعة جديدة',profits:'الشركاء',statement:'تفاصيل الحساب',accounts:'الحسابات',history:'سجل العمليات',purchase:'تسجيل فاتورة شراء',customers:'ديون الزبائن',suppliers:'حسابات الموردين',reports:'التقارير',plans:'الاشتراك',my_subscription:'اشتراكي',partner_entry:'إضافة شريك'}[page]||'الكاشير');
@@ -139,7 +190,8 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme}){
   const field=(name,label,value='',unit='',attrs='')=>`<label class="op-field">${e(label)}<span class="op-input">${unit?`<i>${e(unit)}</i>`:''}<input name="${name}" value="${e(value??'')}" ${unit?'inputmode="decimal" dir="ltr"':''} ${attrs}></span></label>`;
   const steps=()=>openingProgress(3,'الشركاء والمراجعة');
   function frame(body,footer=''){
-    app.innerHTML=`<section class="op-app${home()?' primary-workspace':''}" data-screen="${e(page)}">${header()}<main class="op-body">${page==='cashier'?planRow():''}<p class="op-error" data-error hidden></p>${state?.local_only?'<p class="op-warn">آخر بيانات محفوظة على هذا المتصفح. تحتاج اتصالاً للحفظ.</p>':''}${body}</main>${footer?`<footer class="op-foot">${footer}</footer>`:''}${home()?primaryNavigation({screen:page,owner:true}):''}</section>`;
+    app.innerHTML=`<section class="op-app${home()?' primary-workspace':''}" data-screen="${e(page)}">${header()}<main class="op-body">${page==='cashier'?planRow():''}<p class="op-error" data-error hidden></p>${offlineBanner()}${body}</main>${footer?`<footer class="op-foot">${footer}</footer>`:''}${home()?primaryNavigation({screen:page,owner:true}):''}</section>`;
+    on('[data-sync-offline]',()=>browserOffline()?say('اتصل بالإنترنت لبدء المزامنة.'):resumeOffline());
     app.querySelector('[data-back]')?.addEventListener('click',back);
     app.querySelector('[data-menu]')?.addEventListener('click',openSettings);
     const bell=app.querySelector('[data-bell]');
@@ -200,11 +252,16 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme}){
   const sheetError=(d,text)=>{const n=d.querySelector('[data-sheet-error]');n.textContent=text;n.hidden=false;};
   function plans(){go('my_subscription');}
   function mySubscriptionPage(){
-    frame('<div data-my-subscription></div><button type="button" class="outline" data-my-subscription-requests>حالة طلبات الاشتراك</button>');
+    frame('<div data-my-subscription></div><section class="panel" data-my-subscription-summary></section>');
     const container=app.querySelector('[data-my-subscription]');
     const current=()=>alive()&&page==='my_subscription'&&container.isConnected;
     const load=()=>renderMonthlyPlan({api,projectId:project.id,project,container,isCurrent:current,onPlans:()=>go('plans')});
-    on('[data-my-subscription-requests]',()=>openSubscriptionRequests({api,projectId:project.id,mode:'owner',owner:app,ownerPathDevice,isCurrent:current,onRefresh:load}));
+    const refresh=()=>{void load();void requests.refresh();};
+    const requests=mountSubscriptionRequestSummary({
+      api,container:app.querySelector('[data-my-subscription-summary]'),projectId:project.id,ownerPathDevice,isCurrent:current,
+      onResume:()=>openSubscriptionSubmission({api,owner:app,projectId:project.id,ownerPathDevice,isCurrent:current,onSent:refresh}),
+      onHistory:()=>openSubscriptionRequests({api,projectId:project.id,mode:'owner',owner:app,ownerPathDevice,isCurrent:current,onRefresh:refresh})
+    });
     void load();
   }
   function plansPage(){
@@ -278,8 +335,8 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme}){
       ${cashierActions({sale:'data-go="sale"',customers:'data-debts="customers"',suppliers:'data-debts="suppliers"',purchase:'data-go="purchase"',saleDraft:cart().length>0,purchaseDraft:hasPurchaseDraft(flow.draft('purchase'))})}
       ${s.opening_locked?'<button type="button" class="ghost" data-go="review">مراجعة أرقام البداية</button>':''}
       ${s.opening_locked?'':ui.checklist_hidden?'<button class="ghost" data-show>إظهار قائمة تجهيز محلك</button>':''}
-      ${held?`<button class="ghost" data-held-list>المبيعات المعلقة (${held})</button>`:''}<h2>سجل العمليات</h2><section data-owner-inline-history></section><button type="button" class="ghost" data-go="history">عرض سجل العمليات الكامل</button>`);
-    void renderOwnerHistory({api,projectId:project.id,container:app.querySelector('[data-owner-inline-history]'),owner:app,inline:true,onExpenseAmend:ownerExpenseAmend,expenseAmendment:state?.expense_amendment_bridge===1,descriptionAmendment:state?.expense_description_online_bridge===1,isCurrent:()=>alive()&&page==='cashier'&&!busy,onReturn:Number(state.return_bridge)===1?id=>saleReturn(id):undefined});
+      ${held?`<button class="ghost" data-held-list>المبيعات المعلقة (${held})</button>`:''}<h2>سجل العمليات</h2>${pendingHistory()}<section data-owner-inline-history></section><button type="button" class="ghost" data-go="history">عرض سجل العمليات الكامل</button>`);
+    if(!localMode())void renderOwnerHistory({api,projectId:project.id,container:app.querySelector('[data-owner-inline-history]'),owner:app,inline:true,onExpenseAmend:ownerExpenseAmend,expenseAmendment:state?.expense_amendment_bridge===1,descriptionAmendment:state?.expense_description_online_bridge===1,isCurrent:()=>alive()&&page==='cashier'&&!busy,onReturn:Number(state.return_bridge)===1?id=>saleReturn(id):undefined});
     on('[data-open]',node=>openSetupSection(node.dataset.open,'cashier'));
     on('[data-go]',node=>go(node.dataset.go));
     on('[data-debts]',node=>openDebts(node.dataset.debts));
@@ -335,6 +392,7 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme}){
     on('[data-resume-inventory-product]',()=>run(()=>catalog.resume(isCurrent),catalogCreated));
     return renderInventory({api,projectId:project.id,project,container,isCurrent,mode:'owner',
       headingActions:app.querySelector('[data-heading-actions]'),viewStore:inventoryView,
+      pendingPurchases:offline.pendingPurchases(),confirmedProducts:localMode()?(state.stock?.products||[]).map(row=>row.product).filter(row=>row.active!==false):undefined,
       onSaved:()=>{if(isCurrent())dailyInventory();},onPlans:plans,ownerPathDevice:device,
       beforeWrite:beforeCatalogWrite,onCorrect:dailyStockCorrection,
       saveNew:async(payload,editorCurrent)=>{
@@ -360,7 +418,7 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme}){
     ]);
   }
   function dailyStockCorrection(item){
-    runStock(stockFlow.load,value=>{
+    runStock(async()=>{requireOnlineWrite();return stockFlow.load();},value=>{
       const row=value.products.find(entry=>entry.product?.id===item.id);
       if(!row&&!value.correction_pending)return showError('الصنف غير متاح للتصحيح. أعد تحميل البضاعة.');
       if(value.correction_supported!==true&&!value.correction_pending)return showError('هذا التصحيح يحتاج تحديث خدمة المشروع');
@@ -393,7 +451,7 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme}){
   function correctStock(item,omitted=false){
     if(stockState.correction_pending)return resumeStockCorrection();
     if(stockState.correction_supported!==true||omitted&&stockState.omitted_stock_supported!==true)return showError('هذا التصحيح يحتاج تحديث خدمة المشروع');
-    openStockCorrection({state:stockState,item,omitted,sheet,error:sheetError,onSubmit:values=>runStock(()=>stockFlow.prepareCorrection(values),value=>{closeSheet();if(value.status==='confirmed')return afterStockCorrection(value);stockState=stockFlow.snapshot();stockCorrectionOpen=true;render();})});
+    openStockCorrection({state:stockState,item,omitted,sheet,error:sheetError,onSubmit:values=>runStock(()=>{requireOnlineWrite();return stockFlow.prepareCorrection(values);},value=>{closeSheet();if(value.status==='confirmed')return afterStockCorrection(value);stockState=stockFlow.snapshot();stockCorrectionOpen=true;render();})});
   }
   function resumeStockCorrection(){runStock(()=>stockFlow.prepareCorrection(null),value=>{if(value.status==='confirmed')return afterStockCorrection(value);stockState=stockFlow.snapshot();stockCorrectionOpen=true;render();});}
   function omittedStock(barcode){
@@ -610,11 +668,11 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme}){
   }
 
   // ---------- sale (Figma 26–27) ----------
-  const products=()=>state.stock?.products||[];
+  const products=()=>offline.products(state);
   const product=id=>products().find(r=>r.product.id===id);
   const cart=()=>flow.draft('cart').items||[];
   const saveCart=items=>flow.draft('cart',{items});
-  const accounts=()=>state.money?.accounts||[];
+  const accounts=()=>offline.accounts(state);
   const accountName=id=>accounts().find(a=>a.id===id)?.name||'';
   const customers=()=>state.operating_customers||(state.debts||[]).filter(d=>d.confirmed&&d.kind==='customer');
   const suppliers=()=>state.operating_suppliers||(state.debts||[]).filter(d=>d.confirmed&&d.kind==='supplier');
@@ -664,6 +722,7 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme}){
         values.payments=pay.payments||[];if(paid<total)values.customer_id=pay.customer_id;values.as_debt=false;}
       else if(asDebt){const id=customer?.value||'';if(!id)return fail('اختر الزبون للمبيعة على الحساب');values.customer_id=id;}
       else{if(!chosen)return fail('اختر طريقة الدفع');values.account_id=chosen;}
+      if(localMode())return queueCashier('sale',values,{cart:{items:[]},payment:{account_id:chosen}});
       run(()=>flow.command('sale',values),receipt=>{closeSheet();saveCart([]);flow.draft('payment',{account_id:chosen});doneSale(receipt,values);});
     };
     on('[data-sale-payment]',()=>{
@@ -725,7 +784,7 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme}){
       settlementSupported:ownerPurchaseSettlementSupported(state),
       saveDraft:value=>flow.draft('purchase',value),isCurrent:()=>alive()&&page==='purchase'&&!busy,
       onNewProduct:()=>newProduct(''),onNewSupplier:()=>newContact('supplier',id=>flow.draft('purchase',{...flow.draft('purchase'),supplier_id:id})),
-      onExit:()=>go('cashier'),onSubmit:values=>post('purchase',values,'sale')});
+      onExit:()=>go('cashier'),onSubmit:values=>localMode()?queueCashier('purchase',values,{purchase:{}}):post('purchase',values,'sale')});
   }
   function newProduct(barcode,destination='purchase'){
     const d=flow.draft('new_product'),id=d.id||crypto.randomUUID();
@@ -916,7 +975,7 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme}){
     if(busy)return;
     const fromPage=page;
     openOwnerAccountManager({owner:app,api,project,initialView,isCurrent:()=>alive()&&page===fromPage&&!busy,
-      beforeWrite:async()=>{const fresh=await guardedLoad();if(!alive()||page!==fromPage)throw Error('تغيّرت الصفحة؛ لم يُرسل تعديل الحساب');state=fresh;},onSaved:()=>reload(fromPage)});
+      beforeWrite:async()=>{requireOnlineWrite();const fresh=await guardedLoad();requireOnlineWrite();if(!alive()||page!==fromPage)throw Error('تغيّرت الصفحة؛ لم يُرسل تعديل الحساب');state=fresh;},onSaved:()=>reload(fromPage)});
   }
   function accountsPage(){
     frame('<section class="owner-accounts" data-owner-accounts></section>');
@@ -928,12 +987,13 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme}){
       onCustomers:()=>openDebts('customers'),onSuppliers:()=>openDebts('suppliers')});
   }
   function history(){
-    frame('<section data-owner-history></section>','<button class="primary" data-goto>الرجوع للكاشير</button>');
-    void renderOwnerHistory({api,projectId:project.id,container:app.querySelector('[data-owner-history]'),owner:app,onExpenseAmend:ownerExpenseAmend,expenseAmendment:state?.expense_amendment_bridge===1,descriptionAmendment:state?.expense_description_online_bridge===1,isCurrent:()=>alive()&&page==='history'&&!busy,onReturn:Number(state.return_bridge)===1?id=>saleReturn(id):undefined});
+    frame(`${pendingHistory()}<section data-owner-history></section>`,'<button class="primary" data-goto>الرجوع للكاشير</button>');
+    if(!localMode())void renderOwnerHistory({api,projectId:project.id,container:app.querySelector('[data-owner-history]'),owner:app,onExpenseAmend:ownerExpenseAmend,expenseAmendment:state?.expense_amendment_bridge===1,descriptionAmendment:state?.expense_description_online_bridge===1,isCurrent:()=>alive()&&page==='history'&&!busy,onReturn:Number(state.return_bridge)===1?id=>saleReturn(id):undefined});
     on('[data-goto]',()=>go('cashier'));
   }
   // ---------- operating actions after the start (Android OpeningCollectionFlow.execute) ----------
   function operating(action,capability,values,done){
+    if(localMode())return showError('هذه العملية تحتاج اتصالًا بالخادم.');
     if(Number(state?.[capability])!==1)return showError('هذه العملية تحتاج تحديث السيرفر. لم تتغير البيانات.');
     run(async()=>{const fresh=await flow.load();state=fresh;if(fresh.pending)throw new Error('تحقق من نتيجة الطلب السابق أولاً');if(Number(fresh[capability])!==1)throw Error('هذه العملية تحتاج تحديث السيرفر. لم تتغير البيانات.');return flow.command(action,values);},
       async receipt=>{say('تم الحفظ');closeSheet();await done?.(receipt);});
@@ -948,7 +1008,10 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme}){
       <fieldset class="transaction-account-options"><legend>الدفع من حساب</legend>${available.map(account=>`<label class="choice"><input type="radio" name="account" value="${e(account.id)}" ${account.id===defaultId?'checked':''}><span>${e(account.name)}</span></label>`).join('')}</fieldset>
       </div><section data-expense-review class="transaction-fields" hidden></section>`,
       [['مراجعة المصروف',box=>{
-        if(reviewed){operating('expense','expense_bridge',reviewed,()=>reload('cashier'));return;}
+        if(reviewed){
+          if(localMode())return queueCashier('expense',{...reviewed,category:reviewed.category==='يوميات'?'daily_wage':'operating_expense'});
+          return operating('expense','expense_bridge',reviewed,()=>reload('cashier'));
+        }
         let amount;try{amount=number(box.querySelector('[name=amount]').value,2,'1000000000000');if(dec(amount)<=0)throw new Error();}catch{return sheetError(box,'اكتب مبلغ المصروف');}
         const account=available.find(row=>row.id===box.querySelector('[name=account]:checked')?.value);
         if(!account)return sheetError(box,'اختر حساب الدفع');
@@ -1119,7 +1182,7 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme}){
       ${mine?'<div class="op-banner warn"><b>طلبك وصل للجهاز الحالي</b><small>افتح المحل على الجهاز الحالي واضغط «موافقة»، ثم اضغط «تحقق الآن» هنا.</small></div>':'<p>اطلب نقل التحكم لهذا الجهاز، ووافق عليه من الجهاز الحالي.</p>'}
       </main><footer class="op-foot">${deviceRequestPending()?'<button class="primary" data-request>التحقق من الطلب السابق</button>':mine?'<button class="primary" data-check>تحقق الآن</button>':'<button class="primary" data-request>طلب نقل التحكم لهذا الجهاز</button>'}
       <button class="outline" data-takeover>الجهاز القديم ضاع أو تعطّل</button><button class="ghost" data-exit>تسجيل الخروج</button></footer></section>`;
-    const go=()=>run(guardedLoad,openOwnerHome);
+    const go=()=>run(guardedLoad,value=>{openOwnerHome(value);resumeOffline();});
     on('[data-check]',go);
     on('[data-request]',requestDevice);
     on('[data-takeover]',()=>{if(!confirm('أخذ التحكم ممكن فقط إذا ما ظهر الجهاز القديم آخر 24 ساعة. متابعة؟'))return;
@@ -1137,7 +1200,7 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme}){
       run(()=>devices.approve(observed,()=>alive()&&page===from),value=>{deviceInfo=value;page='device';render();say('تم نقل التحكم للجهاز الجديد');});
     });
   }
-  function requestDevice(){const from=page;run(()=>devices.request(()=>alive()&&page===from),value=>{deviceInfo=value;if(value.is_active){run(guardedLoad,openOwnerHome);return;}render();say('تم تأكيد طلب نقل التحكم');});}
+  function requestDevice(){const from=page;run(()=>devices.request(()=>alive()&&page===from),value=>{deviceInfo=value;if(value.is_active){run(guardedLoad,fresh=>{openOwnerHome(fresh);resumeOffline();});return;}render();say('تم تأكيد طلب نقل التحكم');});}
   // ---------- settings (Figma 54 main, 55 share, 56 device) — same rows as the Android OwnerSettingsView ----------
   let settingsFrom='cashier',sharing=null,sharingRead=null,ownerAccess=null,ownerAccessRead=null;
   const ownerPathDevice=Object.freeze({projectId:project.id,mode:'owner',identityStorage:window.localStorage});
@@ -1266,6 +1329,17 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme}){
   }
   function openOwnerHome(value){state=value;page=state.opening_locked===false?'setup':'cashier';render();}
   app.innerHTML='<section class="op-app"><p class="op-lead">جارٍ تحميل بيانات المحل…</p></section>';
-  run(guardedLoad,openOwnerHome);
-  return ()=>{closed=true;closeSheet();loading(false);};
+  function connectionLost(){
+    if(alive()&&!busy&&syncPages()&&!app.querySelector('dialog[open]'))render();
+  }
+  window.addEventListener('online',resumeOffline);
+  window.addEventListener('offline',connectionLost);
+  document.addEventListener('visibilitychange',resumeOffline);
+  run(localMode()?flow.offlineCached:guardedLoad,value=>{openOwnerHome(value);resumeOffline();});
+  return ()=>{
+    closed=true;closeSheet();loading(false);
+    window.removeEventListener('online',resumeOffline);
+    window.removeEventListener('offline',connectionLost);
+    document.removeEventListener('visibilitychange',resumeOffline);
+  };
 }

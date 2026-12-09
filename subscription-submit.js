@@ -26,11 +26,17 @@ async function proofId(projectId,userId,hash){
  return text.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/,'$1-$2-$3-$4-$5');
 }
 
+export function readSavedSubscriptionRequest(storage,projectId){
+ if(!receiptUuid(projectId))throw problem('المشروع غير صالح');
+ const saved=storage.getItem('sharikx2-subscription-proof-v1:'+projectId);
+ return saved===null?null:intentValue(JSON.parse(saved),projectId);
+}
+
 export function createSubscriptionSubmission({gateway,projectId,storage,isCurrent}){
  if(!receiptUuid(projectId))throw problem('المشروع غير صالح');
  const key='sharikx2-subscription-proof-v1:'+projectId;
  const current=()=>{if(!isCurrent())throw problem('تغيّرت الصفحة. افتح طلب الاشتراك للتحقق من المحاولة.');};
- const pending=()=>{const saved=storage.getItem(key);return saved===null?null:intentValue(JSON.parse(saved),projectId);};
+ const pending=()=>readSavedSubscriptionRequest(storage,projectId);
  async function execute(file,settings){
   current();
   const userId=await gateway.requester();current();

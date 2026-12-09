@@ -1,4 +1,5 @@
 import {escape,timestamp} from './ui.js';
+import {readSavedSubscriptionRequest} from './subscription-submit.js';
 const amount=row=>new Intl.NumberFormat('en-US',{maximumFractionDigits:2}).format(row.amount)+(row.currency==='USD'?' $':row.currency==='ILS'?' ₪':' — العملة غير مسجلة');
 
 // Request state is not an entitlement. The project's subscription remains the
@@ -22,4 +23,46 @@ export function openSubscriptionRequests({api,projectId,mode,owner=document.body
  }
  refresh.onclick=()=>{void load();onRefresh?.();};
  void load();return dialog;
+}
+
+
+// A small summary independent of the usage card. Request status comes from the
+// requester-scoped endpoint and never grants plan entitlements.
+export function mountSubscriptionRequestSummary({api,container,projectId,ownerPathDevice,isCurrent,onResume,onHistory}){
+ let generation=0;
+ const current=()=>container.isConnected&&isCurrent();
+ function drawSaved(){
+  const host=container.querySelector('[data-saved-subscription-request]');
+  host.replaceChildren();
+  try{
+   if(!readSavedSubscriptionRequest(window.localStorage,projectId))return;
+   const button=document.createElement('button');
+   button.type='button';
+   button.className='primary';
+   button.textContent='استكمال طلب الاشتراك المحفوظ';
+   button.onclick=()=>{if(current())onResume();};
+   host.append(button);
+  }catch{
+   host.textContent='تعذرت قراءة محاولة الاشتراك المحفوظة على هذا المتصفح.';
+  }
+ }
+ async function refresh(){
+  if(!current())return;
+  drawSaved();
+  const request=++generation,status=container.querySelector('[data-latest-subscription-status]');
+  status.textContent='جارٍ تحميل حالة الطلب…';
+  try{
+   const rows=await api.subscriptionRequests(projectId,ownerPathDevice);
+   if(!current()||request!==generation)return;
+   const row=rows.find(item=>item.status==='pending')??rows[0];
+   if(!row){status.textContent='لا توجد طلبات لهذا الحساب.';return;}
+   status.innerHTML=`<b>${escape(row.label)}</b><small class="muted">${escape(timestamp(row.reviewedAt??row.createdAt))}</small>`;
+  }catch{
+   if(current()&&request===generation)status.textContent='تعذر تحميل حالة الطلب. يمكنك التحديث من سجل الطلبات.';
+  }
+ }
+ container.innerHTML='<h2>طلبات الاشتراك</h2><div data-latest-subscription-status role="status"></div><div data-saved-subscription-request></div><button type="button" class="outline" data-my-subscription-requests>حالة طلبات الاشتراك</button>';
+ container.querySelector('[data-my-subscription-requests]').onclick=()=>{if(current())onHistory();};
+ void refresh();
+ return {refresh};
 }

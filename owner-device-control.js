@@ -6,6 +6,11 @@ export function pendingDeviceOperations(storage,projectId){
  for(const prefix of ['owner-path-v2:','opening-money-v2:','opening-stock-v2:','sharikx2-pending-transfer:']){
   let value;try{const raw=storage.getItem(prefix+projectId);if(raw===null)continue;value=JSON.parse(raw);if(!value||typeof value!=='object'||Array.isArray(value))throw Error('Invalid journal');}catch{throw Error('تعذر قراءة سجل العمليات؛ تحقق منه قبل نقل التحكم');}
   if(prefix==='sharikx2-pending-transfer:'||value.pending)count++;
+  if(prefix==='owner-path-v2:'&&value.offline_trade){
+   const rows=value.offline_trade.payload?.sales;
+   if(!Array.isArray(rows)||!rows.length)throw Error('سجل العمليات دون اتصال غير مكتمل');
+   count+=rows.length;
+  }
   if(prefix==='opening-stock-v2:'&&value.saves){if(typeof value.saves!=='object'||Array.isArray(value.saves))throw Error('سجل حفظ البضاعة غير مكتمل');count+=Object.keys(value.saves).length;}
  }
  return count;

@@ -1,3 +1,4 @@
+import {browserOffline,offlineTradePendingMessage,ownerSessionActor} from './owner-offline-trade.js';
 import {verifyInvoiceAdjustment,invoiceAdjustmentRejected} from './owner-invoice-adjustment.js';
 import {amendmentRejected} from './owner-amendment.js';
 import {createStockCorrection} from './stock-correction-flow.js';
@@ -44,7 +45,7 @@ export function createOwnerPath({api,project,device,storage=window.localStorage}
     return value;
   }
   function snapshot(){if(!state)throw new Error('STATE_REQUIRED');const result=structuredClone(state),saved=read();if(saved.pending)result.pending=saved.pending;return result;}
-  async function load(){state=await contacts(scoped(await call('state',{}),project));const saved=read();saved.cached=state;write(saved);return snapshot();}
+  async function load(){state=await contacts(scoped(await call('state',{}),project));const saved=read();saved.cached=state;saved.cachedDevice=device;write(saved);return snapshot();}
   function draft(name,value){const saved=read();if(value===undefined)return structuredClone(saved[`draft:${name}`]||{});saved[`draft:${name}`]=value;write(saved);}
   function accept(saved,request,receipt){
     scoped(receipt,project);
@@ -84,6 +85,8 @@ export function createOwnerPath({api,project,device,storage=window.localStorage}
   async function begin(action,payload){
     if(!state)throw new Error('STATE_REQUIRED');
     const saved=read();if(saved.pending)throw new Error('تحقق من نتيجة الطلب السابق أولاً');
+    if(saved.offline_trade)throw new Error(offlineTradePendingMessage);
+    if(browserOffline()||api.config?.publicKey==='')throw new Error('هذه العملية تحتاج اتصالًا بالخادم.');
     payload=structuredClone(payload);payload.revision=state.revision;payload.request_id=uuid();
     saved.pending={action,payload,device};write(saved); // stored BEFORE dispatch
     return send(saved.pending);
@@ -106,6 +109,13 @@ export function createOwnerPath({api,project,device,storage=window.localStorage}
   return {
     load,snapshot,draft,
     cached(){state=scoped(read().cached,project);return {...snapshot(),local_only:true};},
+    offlineCached(){
+      const {cached,cachedDevice}=read(),actor=ownerSessionActor(api);
+      if(!actor||cachedDevice!==device||cached?.offline_actor_id!==actor||cached.opening_locked!==true||Number(cached.offline_operations_bridge)!==1)
+        throw new Error('اتصل بالإنترنت لفتح هذا المحل وتحديث بياناته أولاً.');
+      state=scoped(cached,project);
+      return {...snapshot(),local_only:true};
+    },
     command:(action,values)=>begin(action,{values:structuredClone(values)}),
     prepareLock(agreed,missingGoods){
       if(Object.keys(local(storage,`opening-stock-v2:${project}`).saves||{}).length||local(storage,`opening-stock-v2:${project}`).pending||local(storage,`opening-stock-v2:${project}`).correction_pending||local(storage,`opening-money-v2:${project}`).pending)

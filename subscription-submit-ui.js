@@ -4,7 +4,7 @@ import {mountReceiptPicker} from './receipt-picker-ui.js';
 import {createSubscriptionSubmission} from './subscription-submit.js';
 import {subscriptionSubmissionGateway} from './subscription-submit-api.js';
 
-export function openSubscriptionSubmission({api,owner,projectId,settings,cards,ownerPathDevice,isCurrent,onSent}){
+export function openSubscriptionSubmission({api,owner,projectId,settings,cards=[],ownerPathDevice,isCurrent,onSent}){
  if(!owner?.isConnected||!isCurrent()||owner.querySelector('.subscription-submit-dialog'))return;
  const dialog=owner.ownerDocument.createElement('dialog');
  dialog.className='subscription-submit-dialog';
@@ -35,7 +35,7 @@ export function openSubscriptionSubmission({api,owner,projectId,settings,cards,o
  const sync=()=>{
   try{
    const saved=operation.pending();
-   fields.hidden=!!saved;
+   fields.hidden=!!saved||!cards.length;
    submit.textContent=saved?'التحقق من الطلب المحفوظ':'إرسال طلب الاشتراك';
    submit.disabled=busy||confirmed||picker?.processing||!saved&&(!form.elements.method?.value||!picker?.file);
    if(saved&&!busy&&!confirmed)status.textContent='في طلب محفوظ. يمكنك التحقق منه أو اختيار نفس الصورة لاستكماله.';

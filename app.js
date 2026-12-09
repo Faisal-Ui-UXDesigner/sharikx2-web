@@ -42,9 +42,11 @@ import {mountOwnerPath} from './owner-path-ui.js';
 import {showToast} from './toast-ui.js';
 let sessionStore=null;try{sessionStore=window.sessionStorage;}catch{}
 let identityStore=null;try{identityStore=window.localStorage;}catch{}
-// Configuration is deliberately not cached. Offline shell startup must not crash
-// or invent a backend/session when config.js cannot be loaded.
-const api=new Api(window.SHARIKX2_CONFIG??{url:'',publicKey:''},sessionStore),app=document.querySelector('#app');
+// Keep only the previously opened owner's storage scope when config.js is unavailable.
+const restoredProject=savedProject(sessionStore);
+const offlineScope=!window.SHARIKX2_CONFIG&&navigator.onLine===false&&restoredProject?.role==='owner'&&
+ restoredProject.project.accounting_version===2?restoredProject.backendScope:'';
+const api=new Api(window.SHARIKX2_CONFIG??{url:offlineScope||'',publicKey:''},sessionStore),app=document.querySelector('#app');
 let project=null,mode='owner',screen='cashier',epoch=0,accountPeriod='month';
 let reportState=createReportState();
 let inventoryViewStore=createInventoryViewStore();
@@ -67,7 +69,7 @@ function entry(){
  reportState=createReportState();inventoryViewStore=createInventoryViewStore();resetDebtViews();
  openOnboarding({app,api,storage:sessionStore,onOpen:(opened,role)=>{void openProject(opened,role);}});
 }
-async function openProject(opened,role){
+async function openProject(opened,role,{restoring=false}={}){
  releaseOwnerPath();releaseOwnerPath=()=>{};
  releaseShellLayout();releaseShellLayout=()=>{};
  releaseNotificationBell();releaseNotificationBell=()=>{};
@@ -76,7 +78,8 @@ async function openProject(opened,role){
  const current=()=>epoch===revision&&api.generation===generation;
  app.innerHTML='<section class="entry"><p role="status">جارٍ التحقق من نظام حسابات المحل…</p></section>';
  let version;
- try{version=await projectAccountingVersion(api,opened.id,role);}
+ const offlineRestore=restoring&&navigator.onLine===false&&role==='owner'&&opened.accounting_version===2;
+ try{version=offlineRestore?2:await projectAccountingVersion(api,opened.id,role);}
  catch(error){
   if(!current())return;
   app.innerHTML='<section class="entry"><h1>تعذر فتح المحل بأمان</h1><p role="alert"></p><button class="primary" data-retry-mode>إعادة التحقق</button><button class="outline" data-exit-mode>الرجوع للدخول</button></section>';
@@ -86,11 +89,11 @@ async function openProject(opened,role){
   return;
  }
  if(!current())return;
- // Cached metadata never substitutes for a fresh server model decision.
+ // Restoring an offline owner requires the owner path's actor- and device-scoped snapshot.
  if(version===2){
   releaseOwnerPath();releaseShellLayout();releaseShellLayout=()=>{};releaseNotificationBell();releaseNotificationBell=()=>{};
-  epoch++;api.clearDeviceContext();project={...opened,accounting_version:2};mode=role;rememberProject(sessionStore,project,role);setCurrency(opened.currency);
-  releaseOwnerPath=mountOwnerPath({app,api,project,notice,theme:{controller:themeController,mode:()=>themeController.get(),toggle:()=>themeController.set(themeController.get()==='dark'?'light':'dark')},
+  epoch++;api.clearDeviceContext();project={...opened,accounting_version:2};mode=role;rememberProject(sessionStore,project,role,api.config.url);setCurrency(opened.currency);
+  releaseOwnerPath=mountOwnerPath({app,api,project,notice,offlineShell:!!offlineScope,theme:{controller:themeController,mode:()=>themeController.get(),toggle:()=>themeController.set(themeController.get()==='dark'?'light':'dark')},
    onExit:()=>{api.clearSession();forgetProject(sessionStore);entry();}});
   return;
  }
@@ -189,6 +192,6 @@ function personPayment(kind,person,revision=epoch,projectId=project.id){
 function personDetails(kind,person){const revision=epoch,projectId=project.id;return openDebtDetails({api,container:app,projectId,kind,person,mode,storage:sessionStore,isCurrent:()=>revision===epoch,onSaved:shell,onDebtSale:customer=>openSale({api,projectId,mode,storage:sessionStore,initialCustomer:customer,isCurrent:()=>revision===epoch,onSaved:shell}),onCollect:person=>personPayment(kind,person,revision,projectId)});}
 document.addEventListener('click',event=>{if(event.target.closest?.('#logout')){api.clearSession();forgetProject(sessionStore);}},true);
 // Reload keeps the opened shop (token and project are both per tab); otherwise start at the entry screen.
-{const saved=savedProject(sessionStore);if(saved&&api.auth)void openProject(saved.project,saved.role);else entry();}
-if(!window.SHARIKX2_CONFIG)notice('تعذر تحميل إعدادات الاتصال؛ اتصل بالإنترنت ثم أعد تحميل التطبيق. لا يمكن تسجيل عمليات مالية دون اتصال.');
+if(restoredProject&&api.auth)void openProject(restoredProject.project,restoredProject.role,{restoring:true});else entry();
+if(!window.SHARIKX2_CONFIG&&!offlineScope)notice('تعذر تحميل إعدادات الاتصال؛ اتصل بالإنترنت ثم أعد تحميل التطبيق.');
 if('serviceWorker' in navigator) navigator.serviceWorker.register('./service-worker.js').then(reg=>{reg.addEventListener('updatefound',()=>{const worker=reg.installing;if(!worker)return;worker.addEventListener('statechange',()=>{if(worker.state==='installed'&&navigator.serviceWorker.controller){const button=document.createElement('button');button.className='primary';button.textContent='تحديث التطبيق الآن';button.onclick=()=>{worker.postMessage({type:'SKIP_WAITING'});location.reload();};document.querySelector('#notice')?.append(button);}});});}).catch(()=>notice('تعذر تهيئة التثبيت؛ يمكنك الاستمرار باستخدام المتصفح'));

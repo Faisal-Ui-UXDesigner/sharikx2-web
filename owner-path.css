@@ -293,6 +293,12 @@
 .owner-inventory-editor .inventory-editor-actions button,.inventory-product-detail>.actions button{min-height:46px}
 .inventory-product-detail>.details{min-height:0;overflow:auto}
 .inventory-product-table [data-inventory-row]{cursor:pointer}
+.offline-trade-banner p{margin-block:.35rem .65rem}
+.offline-trade-operation{margin-block-end:.45rem}
+.inventory-current-page .inventory-product-table tbody .inventory-pending-purchase>td{
+ height:auto;padding-block:3px 8px;padding-inline:9px;border:0;background:transparent;
+ color:var(--muted);font-size:.8rem;
+}
 .inventory-product-detail>.details>h2{margin-top:0}
 .inventory-product-detail>.actions svg,[data-inventory-entry-choice] button svg{vertical-align:middle}
 [data-inventory-entry-choice] [data-close]{width:100%;margin-top:10px}
