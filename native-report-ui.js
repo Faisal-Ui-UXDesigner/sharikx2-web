@@ -10,6 +10,34 @@ import {palestineDate} from './financial.js';
 import {listSkeleton} from './primary-page-ui.js';
 const tokens=new WeakMap();
 const PAGE_SIZE=50;
+
+function bindReportExport(host,{report,project,current}){
+ const {from,to}=report.period;
+ const title='تقرير '+(project.name||'SharikX2');
+ const metrics=[...host.parentElement.querySelectorAll('.report-metric')].map(metric=>
+  [metric.querySelector('small').textContent,metric.querySelector('strong').textContent].join(' · '));
+ const lines=[title,`${from} — ${to} · ${report.filter==='الجميع'?'كل العمليات':report.filter}`,'',...metrics,'','سجل العمليات'];
+ for(const row of report.rows)lines.push(`${row.at} · ${String(row.title).replace(/[\r\n]+/g,' ')} · ${money(row.amount,2)}`);
+ const text=lines.join('\n'),filename=`SharikX2-report-${from}-${to}.txt`;
+ const file=typeof File==='function'?new File(['\uFEFF',text],filename,{type:'text/plain'}):new Blob(['\uFEFF',text],{type:'text/plain'});
+ const share=host.querySelector('[data-report-share]'),download=host.querySelector('[data-report-download]'),status=host.querySelector('[data-export-status]');
+ let fileSupported=false;
+ try{fileSupported=typeof File==='function'&&navigator.canShare?.({files:[file]})===true;}catch{}
+ share.hidden=typeof navigator.share!=='function';
+ share.onclick=async()=>{
+  if(!current()||share.disabled)return;
+  status.textContent='';share.disabled=true;
+  try{await navigator.share(fileSupported?{title,files:[file]}:{title,text});}
+  catch(error){if(current()&&error?.name!=='AbortError')status.textContent='تعذرت المشاركة. يمكنك تنزيل التقرير.';}
+  finally{if(current())share.disabled=false;}
+ };
+ download.onclick=()=>{
+  if(!current())return;
+  const url=URL.createObjectURL(file),link=document.createElement('a');
+  link.href=url;link.download=filename;host.append(link);link.click();link.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),30000);
+ };
+}
 const metric=(title,value,tone='')=>`<div class="report-metric ${tone}"><small>${escape(title)}</small><strong>${escape(money(value,2))}</strong></div>`;
 
 export function openReportMovement({api,projectId,container,row,showImpact=false,isCurrent}){
@@ -57,7 +85,7 @@ function reportControls(tab,range){
  const today=palestineDate(),yesterday=shiftReportDay(today,-1);
  const title=range?'تقرير الفترة':tab.start===today?'تقرير اليوم':tab.start===yesterday?'تقرير أمس':'تقرير يوم محدد';
  const presets=range?[['week','آخر 7 أيام'],['month','هذا الشهر'],['custom','فترة مخصصة']]:[['today','اليوم',tab.start===today],['yesterday','أمس',tab.start===yesterday]];
- const date=(name,label,value)=>`<label class="native-report-date" aria-label="${label}"><span aria-hidden="true">${label}</span><bdi dir="ltr" aria-hidden="true">${escape(value)}</bdi>${icon('calendar',20)}<input type="date" aria-label="${label}" ${name} value="${escape(value)}" required></label>`;
+ const date=(name,label,value)=>`<label class="native-report-date" aria-label="${label}"><span aria-hidden="true">${range?label:''}</span><bdi dir="ltr" aria-hidden="true">${escape(value)}</bdi>${icon('calendar',20)}<input type="date" aria-label="${label}" ${name} value="${escape(value)}" required></label>`;
  return `<div class="tabs report-tabs"><button type="button" data-mode="day" class="${range?'':'primary'}" aria-pressed="${!range}">${icon('calendar',20)} يوم واحد</button><button type="button" data-mode="range" class="${range?'primary':''}" aria-pressed="${range}">${icon('calendar',20)} فترة</button></div>
  <section class="panel report-date-panel"><h3>${title}</h3><div class="op-chips report-presets">${presets.map(([id,label,selected])=>`<button type="button" class="op-chip${selected?' on':''}" data-preset="${id}"${range?'':` aria-pressed="${!!selected}"`}>${label}</button>`).join('')}</div>
  <div class="native-report-dates ${range?'is-range':''}">${date('data-start',range?'من':'التاريخ',tab.start)}${range?date('data-end','إلى',tab.end):''}</div>
@@ -79,14 +107,15 @@ export function nativeReportSummary(report){
  }
  return `<section class="panel report-summary"><h2>${all?'إحصائيات التقرير':'إحصائيات · '+escape(f)}</h2><div class="report-metrics">${body}</div></section>`;
 }
-export async function renderNativeReports({api,project,container,state,isCurrent=()=>true,headingActions}){
+export async function renderNativeReports({api,project,container,state,isCurrent=()=>true,headingActions,pendingCount=0,onPending}){
  const token=Symbol();tokens.set(container,token);let generation=0;
  const mounted=()=>container.isConnected&&tokens.get(container)===token&&isCurrent();
  if(headingActions)headingActions.replaceChildren();
  async function draw(){
   if(!mounted())return;const revision=++generation,current=()=>mounted()&&revision===generation,tab=nativeReportState(state);
   container.classList.add('native-report-page');
-  container.innerHTML=`${reportControls(tab,!!state.range)}<div data-summary aria-live="polite">${listSkeleton('جارٍ تحميل التقرير',3)}</div><h2 data-report-heading hidden>سجل العمليات</h2><section data-days></section>`;
+  container.innerHTML=`${reportControls(tab,!!state.range)}${pendingCount&&onPending?`<section class="panel report-pending"><p class="muted small">في ${pendingCount} حركة بانتظار المزامنة خارج التقرير المؤكّد.</p><button type="button" class="outline" data-report-pending>عرض العمليات المنتظرة</button></section>`:''}<div data-summary aria-live="polite">${listSkeleton('جارٍ تحميل التقرير',3)}</div><h2 data-report-heading hidden>سجل العمليات</h2><section data-days></section>`;
+  container.querySelector('[data-report-pending]')?.addEventListener('click',()=>{if(current())onPending();});
   container.querySelectorAll('[data-mode]').forEach(button=>button.onclick=()=>{if(current()){state.range=button.dataset.mode==='range';void draw();}});
   container.querySelectorAll('[data-preset]').forEach(button=>button.onclick=()=>{
    if(!current())return;
@@ -109,7 +138,8 @@ export async function renderNativeReports({api,project,container,state,isCurrent
    const report=await loadNativeReport(api,project.id,reportPeriod(tab.start,tab.end,!!state.range),tab.type);if(!current())return;
    const {from,to,range}=report.period;
    const period=`<bdi dir="ltr">${escape(from)}</bdi>${range?` إلى <bdi dir="ltr">${escape(to)}</bdi>`:''}`;
-   container.querySelector('[data-summary]').innerHTML=`<div class="report-read-status muted small"><span>${period}</span><span>آخر تحميل <bdi>${escape(timestamp(new Date().toISOString()))}</bdi></span></div>`+nativeReportSummary(report);
+   container.querySelector('[data-summary]').innerHTML=`<div class="report-read-status muted small"><span>بيانات مؤكدة · ${period}</span><span>آخر تحميل <bdi>${escape(timestamp(new Date().toISOString()))}</bdi></span></div>`+nativeReportSummary(report)+`<div class="actions report-export"><button type="button" class="outline" data-report-download>تنزيل التقرير</button><button type="button" class="outline" data-report-share hidden>مشاركة التقرير</button><p role="status" data-export-status></p></div>`;
+   bindReportExport(container.querySelector('.report-export'),{report,project,current});
    const heading=container.querySelector('[data-report-heading]');heading.hidden=false;heading.textContent=tab.type==='صافي الربح'?'الحركات المؤثرة في صافي الربح':tab.type==='الجميع'?'سجل العمليات':'سجل · '+tab.type;
    const days=container.querySelector('[data-days]');
    days.innerHTML='<div data-report-rows></div><button class="outline" data-report-more>عرض المزيد من العمليات</button>';

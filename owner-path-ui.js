@@ -59,7 +59,9 @@ import {debtDirectory} from './debt-directory.js';
 import {cashierActions,cashierHeading,cashierPlan,listSkeleton,primaryHeading,primaryNavigation} from './primary-page-ui.js';
 import {renderInventory} from './inventory-ui.js';
 import {createInventoryViewStore} from './inventory-view-state.js';
-import {browserOffline,createOwnerOfflineTrade,offlineTradeError,offlineTradeLabel,offlineTradePendingMessage} from './owner-offline-trade.js';
+import {browserOffline,createOwnerOfflineTrade,offlinePaymentAmount,offlineTradeError,offlineTradeLabel,offlineTradePendingMessage} from './owner-offline-trade.js';
+import {correctionProtocols,offlinePurchaseReturnEligible,PURCHASE_RETURN,SUPPLIER_COST_DISCOUNT,supplierCostIntent,supplierCostProducts} from './owner-offline-corrections.js';
+import {offlineDebtPaymentsMarkup} from './owner-offline-debt-ui.js';
 import {catalogDraftKey,createOwnerInventoryCatalog} from './owner-inventory-catalog.js';
 
 const openingMoney=v=>v===null||v===undefined||v===''?'—':fmt(v,7);
@@ -80,7 +82,9 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,offlineShell
   let syncError='';
   const devices=createOwnerDeviceControl({api,projectId:project.id,deviceId:device,storage:window.localStorage});
   const moneyFlow=createOpeningMoney({api,project:project.id,device}),stockFlow=createOpeningStock({api,project:project.id,device});
-  let reportState=createReportState(),debtData=null,deviceInfo=null;
+  const reportState=createReportState();
+  const cashierBrowse={query:'',limit:20},historyBrowse={query:'',limit:20};
+  let debtData=null,deviceInfo=null;
   const stockFilter={query:'',category:''};
   const supplierView={query:'',archived:false,limit:20};
   const customerView={query:'',archived:false,limit:20};
@@ -136,7 +140,7 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,offlineShell
   const go=target=>{page=target;closeSheet();render();window.scrollTo(0,0);resumeOffline();};
   const post=(action,values,target)=>run(()=>flow.command(action,values),()=>{say('تم الحفظ');reload(target);});
 
-  const syncPages=()=>['cashier','history','inventory'].includes(page);
+  const syncPages=()=>['cashier','history','inventory','customers','suppliers','accounts','profits','reports'].includes(page);
   function resumeOffline(){
     if(!alive()||busy||browserOffline()||document.visibilityState==='hidden'||app.querySelector('dialog[open]')||!syncPages())return;
     if(offlineShell){window.location.reload();return;}
@@ -148,27 +152,71 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,offlineShell
       try{return await offline.sync(guardedLoad);}
       catch(error){syncError=offlineTradeError(error);return null;}
     },fresh=>{
-      if(fresh){state=fresh;if(pending)say('تمت مزامنة العمليات المحفوظة');}
+      if(fresh){
+        state=fresh;
+        if(pending)say('تمت مزامنة العمليات المحفوظة');
+        if(['customers','suppliers'].includes(page)){openDebts(page);return;}
+      }
       render();
     });
   }
   function offlineBanner(){
     if(!syncPages())return '';
     const count=offline.rows().length;
-    if(!count&&!localMode())return '';
+    if((!count&&!localMode())||(page==='reports'&&count))return '';
     return `<section class="op-card offline-trade-banner" role="status">
       <b>${count?`عمليات بانتظار المزامنة (${count})`:'أنت دون اتصال'}</b>
-      <p class="muted">${e(syncError||(localMode()?'تُعرض آخر بيانات مؤكدة. العمليات المحفوظة هنا تُرسل عند عودة الاتصال.':'العمليات محفوظة على هذا المتصفح بانتظار تأكيد الخادم.'))}</p>
-      ${count?'<button type="button" class="outline" data-sync-offline>مزامنة الآن</button>':''}</section>`;
+      <p class="muted">${e(syncError||offline.review()||(localMode()?'تُعرض آخر بيانات مؤكدة. العمليات المحفوظة هنا تُرسل عند عودة الاتصال.':'العمليات محفوظة على هذا المتصفح بانتظار تأكيد الخادم.'))}</p>
+      ${count?'<button type="button" class="outline" data-pending-operations>عرض العمليات المنتظرة</button>':''}</section>`;
   }
-  function pendingHistory(){
-    return offline.rows().map(({action,values,recorded_at})=>{
+  function showPendingOperations(){
+    sheet('عمليات بانتظار المزامنة',pendingHistory().markup+(offline.review()?'<p class="op-warn">'+e(offline.review())+'</p>':''),[
+      ['مزامنة الآن',()=>{if(browserOffline())return say('اتصل بالإنترنت لبدء المزامنة.');closeSheet();resumeOffline();}],
+      ['إغلاق',closeSheet]
+    ]);
+  }
+  function pendingHistory(query='',limit=Infinity){
+    const needle=query.trim().toLocaleLowerCase();
+    const rows=offline.rows().filter(({action,values,recorded_at})=>!needle||[
+      offlineTradeLabel(action),values.description,values.note,values.reason,recorded_at,
+      ...(values.items||[]).map(item=>item.name)
+    ].some(value=>String(value??'').toLocaleLowerCase().includes(needle)));
+    const visible=rows.slice(0,limit);
+    const markup=visible.map(({action,values,local,recorded_at})=>{
       const amount=action==='sale'?ownerSaleTotal(ownerSaleSubtotal(values.items),values.discount):
-        action==='purchase'?ownerPurchaseBreakdown(values.items,values.fraction_settlement_version===1).total:values.amount;
-      const label=values.category==='daily_wage'?'يوميات':offlineTradeLabel(action);
-      return `<article class="op-card offline-trade-operation"><div class="op-row"><b>${e(label)}</b><bdi>${e(m(amount))}</bdi></div>
+        action==='purchase'?ownerPurchaseBreakdown(values.items,values.fraction_settlement_version===1).total:local?.amount??offlinePaymentAmount(action,values);
+      const label=values.category==='daily_wage'?'يوميات':action==='debt_action'?(values.kind==='transfer'?'نقل دين':'شطب دين'):offlineTradeLabel(action);
+      return `<article class="op-card offline-trade-operation"><div class="op-row"><b>${e(label)}</b><bdi>${action==='sale_return'?'≈ ':''}${e(m(amount))}</bdi></div>
         <div class="op-row"><small class="muted"><bdi>${e(timestamp(recorded_at))}</bdi></small>${pill('بانتظار المزامنة')}</div></article>`;
     }).join('');
+    return {markup,count:visible.length,remaining:rows.length-visible.length};
+  }
+  const saveDetail=(kind,snapshot=state)=>(id,value)=>{
+    try{offline.cacheDetail(snapshot,kind,id,value);}catch{/* Continue showing server data when storage is unavailable. */}
+  };
+  function cachedSale(id,customerId){
+    return offline.details(state,'sale').find(row=>row.id===id)?.data??
+      offline.details(state,'customer').find(row=>row.id===customerId)?.data.rows.find(row=>row.type==='sale'&&row.id===id);
+  }
+  function cachedOperation(card){
+    sheet(card.title,`<section class="op-card"><b>${e(card.subtitle)}</b><bdi>${e(m(card.amount))}</bdi><small class="muted">${e(card.date)}</small></section><p class="muted small">اتصل بالإنترنت لفتح التفاصيل الكاملة.</p>`,[['إغلاق',closeSheet]]);
+  }
+  function historyOptions(kind,origin,selector){
+    const save=saveDetail('history');
+    return {api,projectId:project.id,container:app.querySelector(selector),owner:app,offline:localMode(),
+      cachedHistory:localMode()?offline.details(state,'history',{allowStale:true}).find(row=>row.id===kind)?.data:undefined,
+      onSaveHistory:value=>save(kind,value),pendingRows:pendingHistory,onCachedOperation:cachedOperation,
+      isCurrent:()=>alive()&&page===origin&&!busy};
+  }
+  function offlineSales(){
+    if(!localMode()||Number(state?.offline_corrections_bridge)!==1)return '';
+    const sales=offline.details(state,'sale').filter(({data})=>!['draft','pending','cancelled','returned','written_off'].includes(data.status));
+    return sales.length?`<section><h3>المبيعات المحفوظة للرجوع</h3>${sales.map(({id,data})=>`<button type="button" class="outline" data-offline-sale="${e(id)}">مرتجع مبيعة #${e(data.sale_number??'')}</button>`).join('')}</section>`:'';
+  }
+  function submitCorrection(action,values,basis,done){
+    return run(()=>offline.enqueue(state,action,values,{},basis),()=>{
+      closeSheet();say('حُفظت الحركة بانتظار المزامنة.');done();
+    });
   }
   function queueCashier(action,values,drafts={}){
     return run(()=>offline.enqueue(state,action,values,drafts),()=>{
@@ -182,6 +230,12 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,offlineShell
   const home=()=>page==='cashier'||primaryPage();
   function header(){
     if(page==='cashier')return cashierHeading({project,owner:true});
+    if(page==='statement'){
+      const name=(state?.profit?.partners||[]).find(person=>person.id===selectedPartner)?.name||
+        (state?.partners||[]).find(person=>person.id===selectedPartner)?.name||'حساب الشريك';
+      const actions=canMovePartners()&&activePartner(selectedPartner)?`<button type="button" class="outline partner-movement-shortcut" data-move="${e(selectedPartner)}">${icon('wallet')}<span>تسجيل حركة</span></button><button type="button" class="op-icon" data-partner-more aria-label="خيارات الشريك">${icon('more')}</button>`:'';
+      return `<header class="op-head partner-statement-heading"><button type="button" class="op-icon" data-back aria-label="الرجوع للشركاء">${icon('back')}</button><h1 class="primary-page-title">${e(name)}</h1>${actions}</header>`;
+    }
     if(primaryPage())return primaryHeading(page==='inventory'?'البضاعة الحالية':title(),'op-head');
     return `<header class="op-head"><button class="op-icon" data-back aria-label="رجوع">${icon('back')}</button><b class="op-title">${e(title())}</b>${page==='sale'?`<button class="op-icon" data-new-sale aria-label="مبيعة جديدة وتعليق الحالية">${icon('plus')}</button><button class="op-icon" data-held aria-label="المبيعات المعلقة">${icon('pending')}</button>`:''}</header>`;
   }
@@ -191,7 +245,8 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,offlineShell
   const steps=()=>openingProgress(3,'الشركاء والمراجعة');
   function frame(body,footer=''){
     app.innerHTML=`<section class="op-app${home()?' primary-workspace':''}" data-screen="${e(page)}">${header()}<main class="op-body">${page==='cashier'?planRow():''}<p class="op-error" data-error hidden></p>${offlineBanner()}${body}</main>${footer?`<footer class="op-foot">${footer}</footer>`:''}${home()?primaryNavigation({screen:page,owner:true}):''}</section>`;
-    on('[data-sync-offline]',()=>browserOffline()?say('اتصل بالإنترنت لبدء المزامنة.'):resumeOffline());
+    on('[data-offline-sale]',button=>saleReturn(button.dataset.offlineSale));
+    on('[data-pending-operations]',showPendingOperations);
     app.querySelector('[data-back]')?.addEventListener('click',back);
     app.querySelector('[data-menu]')?.addEventListener('click',openSettings);
     const bell=app.querySelector('[data-bell]');
@@ -317,6 +372,7 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,offlineShell
     go(target);
   }
   function cashier(){
+    const saveSale=saveDetail('sale');
     const s=state,ui=flow.draft('ui'),sections=s.sections||{};let checklist='';
     if(!s.opening_locked&&!ui.checklist_hidden){
       const list=s.checklist||[],done=list.filter(x=>x.status==='done').length;
@@ -335,8 +391,12 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,offlineShell
       ${cashierActions({sale:'data-go="sale"',customers:'data-debts="customers"',suppliers:'data-debts="suppliers"',purchase:'data-go="purchase"',saleDraft:cart().length>0,purchaseDraft:hasPurchaseDraft(flow.draft('purchase'))})}
       ${s.opening_locked?'<button type="button" class="ghost" data-go="review">مراجعة أرقام البداية</button>':''}
       ${s.opening_locked?'':ui.checklist_hidden?'<button class="ghost" data-show>إظهار قائمة تجهيز محلك</button>':''}
-      ${held?`<button class="ghost" data-held-list>المبيعات المعلقة (${held})</button>`:''}<h2>سجل العمليات</h2>${pendingHistory()}<section data-owner-inline-history></section><button type="button" class="ghost" data-go="history">عرض سجل العمليات الكامل</button>`);
-    if(!localMode())void renderOwnerHistory({api,projectId:project.id,container:app.querySelector('[data-owner-inline-history]'),owner:app,inline:true,onExpenseAmend:ownerExpenseAmend,expenseAmendment:state?.expense_amendment_bridge===1,descriptionAmendment:state?.expense_description_online_bridge===1,isCurrent:()=>alive()&&page==='cashier'&&!busy,onReturn:Number(state.return_bridge)===1?id=>saleReturn(id):undefined});
+      <h2 class="cashier-history-title">سجل العمليات</h2><section data-owner-inline-history></section>${offlineSales()}
+      ${!localMode()?'<button type="button" class="ghost" data-go="history">عرض سجل العمليات الكامل</button>':''}
+      ${held?`<button type="button" class="outline cashier-held-button" data-held-list>${icon('pending')} المبيعات المعلقة (${held})</button>`:''}`);
+    void renderOwnerHistory({...historyOptions('cashier','cashier','[data-owner-inline-history]'),inline:true,browse:cashierBrowse,
+      onExpenseAmend:ownerExpenseAmend,expenseAmendment:state?.expense_amendment_bridge===1,descriptionAmendment:state?.expense_description_online_bridge===1,
+      onSaleLoaded:sale=>saveSale(sale.id,sale),onReturn:Number(state.return_bridge)===1?id=>saleReturn(id):undefined});
     on('[data-open]',node=>openSetupSection(node.dataset.open,'cashier'));
     on('[data-go]',node=>go(node.dataset.go));
     on('[data-debts]',node=>openDebts(node.dataset.debts));
@@ -392,7 +452,7 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,offlineShell
     on('[data-resume-inventory-product]',()=>run(()=>catalog.resume(isCurrent),catalogCreated));
     return renderInventory({api,projectId:project.id,project,container,isCurrent,mode:'owner',
       headingActions:app.querySelector('[data-heading-actions]'),viewStore:inventoryView,
-      pendingPurchases:offline.pendingPurchases(),confirmedProducts:localMode()?(state.stock?.products||[]).map(row=>row.product).filter(row=>row.active!==false):undefined,
+      pendingPurchases:offline.pendingPurchases(),pendingPurchaseReturns:offline.pendingPurchaseReturns(),confirmedProducts:localMode()?(state.stock?.products||[]).map(row=>row.product).filter(row=>row.active!==false):undefined,
       onSaved:()=>{if(isCurrent())dailyInventory();},onPlans:plans,ownerPathDevice:device,
       beforeWrite:beforeCatalogWrite,onCorrect:dailyStockCorrection,
       saveNew:async(payload,editorCurrent)=>{
@@ -802,15 +862,18 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,offlineShell
   const canMovePartners=()=>state.finance_bridge===1&&state.opening_locked&&!state.local_only;
   function profits(partnerId){
     frame(ownerPartnersMarkup(state,partnerId,partnerExpanded,partnerId?{}:flow.draft('partner_entry')));
-    const actions=partnerId?app.querySelector('.op-head'):app.querySelector('[data-heading-actions]');
-    if(actions&&canMovePartners()&&(!partnerId||activePartner(partnerId))){
-      actions.insertAdjacentHTML('beforeend',partnerId?`<button class="op-icon" data-move="${e(partnerId)}" aria-label="تسجيل حركة للشريك">${icon('plus')}</button>`:`<button class="op-icon" data-add-partner aria-label="إضافة شريك">${icon('plus')}</button><button class="op-icon" data-exit-menu aria-label="خيارات الشركاء">⋮</button>`);
-    }
-    on('[data-add-partner]',startPartnerEntry);
+    const actions=app.querySelector('[data-heading-actions]');
+    if(actions)actions.innerHTML=`<button type="button" class="op-icon" data-add-partner aria-label="إضافة شريك">${icon('plus')}</button><button type="button" class="op-icon" data-exit-menu aria-label="خيارات الشركاء">${icon('more')}</button>`;
+    on('[data-add-partner]',()=>canMovePartners()?startPartnerEntry():say('ثبّت أرقام البداية واتصل بالإنترنت لإضافة شريك.'));
+    on('[data-partner-more]',()=>sheet('خيارات الشريك','',[
+      ['مراجعة خروج الشريك',()=>{closeSheet();if(activePartners().length<2)return say('لا يمكن إخراج آخر شريك في المحل');shareAgreement(partnerId);}],
+      ['رجوع',closeSheet]
+    ]));
     on('[data-resume-partner]',startPartnerEntry);
     on('[data-exit-menu]',()=>sheet('خيارات الشركاء','',[
-      ['مشاركة الحسابات',()=>go('set_share')],['إخراج شريك',()=>{
+      ['مشاركة الحسابات',()=>openShare('profits')],['إخراج شريك',()=>{
         closeSheet();
+        if(!canMovePartners())return say('ثبّت أرقام البداية واتصل بالإنترنت لمراجعة خروج الشريك.');
         if(activePartners().length<2)return say('لا يمكن إخراج آخر شريك في المحل');
         sheet('إخراج شريك','<p>اختر الشريك لمراجعة استحقاق الخروج.</p>',activePartners().map(person=>[person.name,()=>shareAgreement(person.id)]));
       }],['رجوع',closeSheet]
@@ -917,7 +980,7 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,offlineShell
     const plan=preview.plan||{},values=preview.values||{},kind=preview.kind,name=pid=>(state.partners||[]).find(p=>p.id===pid)?.name||(state.profit?.partners||[]).find(p=>p.id===pid)?.name||'';
     const movement=partnerMovementReview(preview,activePartner(values.partner_id));
     const line=(label,value)=>`<div class="op-row"><span>${e(label)}</span><b>${m(value)}</b></div>`;
-    const origin=kind==='approve'?'accounts':page==='statement'&&kind!=='exit'?'statement':'profits';
+    const origin=kind===SUPPLIER_COST_DISCOUNT?'suppliers':kind==='approve'?'accounts':page==='statement'&&kind!=='exit'?'statement':'profits';
     let body=`<h2>مراجعة الحسابات قبل التأكيد</h2><p class="muted small">${e(financeLabel(kind))}</p>`;
     if(kind==='retained_terms'){
       body+=`<section class="op-card"><div class="op-row"><span>نسبة حصة المحل الجديدة</span><b><bdi>${e(values.retained_rate)}%</bdi></b></div><div class="op-row"><span>السقف الجديد</span><b>${m(values.retained_cap)}</b></div></section>`;
@@ -928,6 +991,12 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,offlineShell
       body=`<h2>مراجعة نتائج الفترة</h2>${preview.cutoff_at?`<p class="muted small">الحركات المشمولة حتى <bdi>${e(timestamp(preview.cutoff_at))}</bdi></p>`:''}
       <section class="op-card approval-review-card"><h3>ملخص الفترة</h3>${rows.map(([label,value])=>`<div class="op-row"><span>${label}</span><b>${m(value)}</b></div>`).join('')}</section>
       ${plan.partners?.length?'<h2>أرصدة الشركاء بعد الاعتماد</h2>':''}${(plan.partners||[]).map(p=>`<section class="op-card approval-review-card"><h3>${e(name(p.id))}</h3><div class="op-row"><span>رصيد الأرباح المعتمدة</span><b>${m(p.prior_profit)}</b></div><div class="op-row"><span>رأس المال</span><b>${openingMoney(p.capital)}</b></div><div class="op-row"><span>دين الخسارة</span><b>${m(p.loss_debt)}</b></div></section>`).join('')}`;
+    }
+    else if(kind===SUPPLIER_COST_DISCOUNT){
+      const lines=preview.product_lines??[preview];
+      body=`<h2>مراجعة خصم تكلفة البضاعة</h2><section class="op-card"><h3>${e(preview.supplier_name)}</h3>
+        ${line('الدين قبل الخصم',preview.debt_before)}${line('مبلغ الخصم',preview.amount)}${line('الدين بعد الخصم',preview.debt_after)}</section>
+        ${lines.map(product=>`<section class="op-card"><h3>${e(product.product_name)}</h3>${line('تكلفة الوحدة قبل الخصم',product.old_unit_cost)}${line('تكلفة الوحدة بعد الخصم',product.new_unit_cost)}</section>`).join('')}`;
     }
     else if(movement){
       body=`<h2>مراجعة ${e(movement.action.title)}</h2><section class="op-card approval-review-card"><h3>${e(name(values.partner_id))}</h3>
@@ -953,9 +1022,9 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,offlineShell
       mountApprovalLedger({api,host,owner:app,projectId:project.id,isCurrent:()=>alive()&&host.isConnected,review:{start:priorCutoff,end:preview.cutoff_at}});
     }
     on('[data-commit]',()=>{if(movement?.blocked)return;if(kind==='approve')return sheet('اعتماد نتائج الفترة؟','<p>راح تعتمد نتائج الفترة حسب المراجعة اللي قدامك.</p>',[['اعتماد النتائج',()=>{closeSheet();commitApproval();}],['رجوع',closeSheet]]);
-      run(flow.commitFinance,()=>{say('تم تسجيل العملية مرة واحدة');reload(origin);});
+      run(flow.commitFinance,()=>{say('تم تسجيل العملية مرة واحدة');if(origin==='suppliers')openDebts('suppliers');else reload(origin);});
     });
-    on('[data-cancel]',()=>run(async()=>{await flow.cancel();return flow.load();},v=>{state=v;page=origin;render();}));
+    on('[data-cancel]',()=>run(async()=>{await flow.cancel();return flow.load();},v=>{state=v;if(origin==='suppliers')openDebts('suppliers');else{page=origin;render();}}));
   }
   function commitApproval(){
     run(async()=>{
@@ -971,10 +1040,10 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,offlineShell
       }
     });
   }
-  function manageAccounts(initialView='list'){
+  function manageAccounts(initialView='list',accountId=''){
     if(busy)return;
     const fromPage=page;
-    openOwnerAccountManager({owner:app,api,project,initialView,isCurrent:()=>alive()&&page===fromPage&&!busy,
+    openOwnerAccountManager({owner:app,api,project,initialView,accountId,isCurrent:()=>alive()&&page===fromPage&&!busy,
       beforeWrite:async()=>{requireOnlineWrite();const fresh=await guardedLoad();requireOnlineWrite();if(!alive()||page!==fromPage)throw Error('تغيّرت الصفحة؛ لم يُرسل تعديل الحساب');state=fresh;},onSaved:()=>reload(fromPage)});
   }
   function accountsPage(){
@@ -983,12 +1052,16 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,offlineShell
       isCurrent:()=>alive()&&page==='accounts'&&!busy,
       onApprove:()=>prepareFinance({},'approve'),
       onHistory:()=>openOwnerApprovals({api,owner:app,state,project,isCurrent:()=>alive()&&page==='accounts'}),
-      onManage:manageAccounts,onTransfer:api.config?.transfers?()=>manageAccounts('transfer'):undefined,
+      onManage:localMode()?undefined:manageAccounts,onEditAccount:localMode()?undefined:id=>manageAccounts('edit',id),
+      onTransfer:!localMode()&&api.config?.transfers?id=>manageAccounts('transfer',id):undefined,
       onCustomers:()=>openDebts('customers'),onSuppliers:()=>openDebts('suppliers')});
   }
   function history(){
-    frame(`${pendingHistory()}<section data-owner-history></section>`,'<button class="primary" data-goto>الرجوع للكاشير</button>');
-    if(!localMode())void renderOwnerHistory({api,projectId:project.id,container:app.querySelector('[data-owner-history]'),owner:app,onExpenseAmend:ownerExpenseAmend,expenseAmendment:state?.expense_amendment_bridge===1,descriptionAmendment:state?.expense_description_online_bridge===1,isCurrent:()=>alive()&&page==='history'&&!busy,onReturn:Number(state.return_bridge)===1?id=>saleReturn(id):undefined});
+    const saveSale=saveDetail('sale');
+    frame(`<section data-owner-history></section>${offlineSales()}`,'<button class="primary" data-goto>الرجوع للكاشير</button>');
+    void renderOwnerHistory({...historyOptions('full','history','[data-owner-history]'),browse:historyBrowse,
+      onExpenseAmend:ownerExpenseAmend,expenseAmendment:state?.expense_amendment_bridge===1,descriptionAmendment:state?.expense_description_online_bridge===1,
+      onSaleLoaded:sale=>saveSale(sale.id,sale),onReturn:Number(state.return_bridge)===1?id=>saleReturn(id):undefined});
     on('[data-goto]',()=>go('cashier'));
   }
   // ---------- operating actions after the start (Android OpeningCollectionFlow.execute) ----------
@@ -1028,22 +1101,84 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,offlineShell
     }
     d.querySelectorAll('[data-type]').forEach(b=>b.onclick=()=>{d.querySelectorAll('[data-type]').forEach(x=>{x.classList.toggle('on',x===b);x.setAttribute('aria-pressed',String(x===b));});});
   }
+  function canAdjustInvoice(context,action){
+    if(!localMode())return true;
+    if(action===INVOICE_DISCOUNT)return Number(state.offline_invoice_discount_bridge)===1;
+    return Number(state.offline_purchase_returns_bridge)===1&&offlinePurchaseReturnEligible(context.purchase,context.invoice);
+  }
+  function supplierCostDiscount(context){
+    const confirmed=state.stock?.products||[],available=supplierCostProducts(context.history,confirmed);
+    if(!available.length)return showError('ما في أصناف من فواتير المورد لها مخزون متاح.');
+    const multi=Number(state.supplier_multi_product_discount)===1;
+    const dialog=sheet('خصم تكلفة البضاعة',`<p>${e(context.history.supplier.name)} · الدين المؤكد ${m(context.debt)}</p>
+      ${field('amount','قيمة الخصم','','₪')}<label class="op-field">سبب الخصم<textarea name="reason" maxlength="500"></textarea></label>
+      <fieldset class="transaction-account-options"><legend>الأصناف التي يخصها الخصم</legend>
+      ${available.map((product,index)=>`<section class="op-card">
+        <label class="choice"><input type="${multi?'checkbox':'radio'}" name="discount-product" value="${index}"><span>${e(product.name)}</span></label>
+        ${multi?`<div data-discount-part hidden>${field('part-'+index,'خصم الصنف','','₪')}</div>`:''}</section>`).join('')}</fieldset>
+      <label class="choice"><input type="checkbox" name="agreed">راجعت أن الخصم يخص تكلفة الأصناف المختارة</label>`,
+      [['مراجعة الخصم',d=>{
+        try{
+          const selected=[...d.querySelectorAll('[name="discount-product"]:checked')].map(input=>Number(input.value));
+          if(!selected.length)throw Error('اختر صنفًا واحدًا على الأقل.');
+          if(!d.querySelector('[name=agreed]').checked)throw Error('أكّد مراجعة الأصناف المختارة.');
+          const amount=number(d.querySelector('[name=amount]').value,2,'1000000000000');
+          const values={kind:SUPPLIER_COST_DISCOUNT,supplier_id:context.history.supplier.id,amount,
+            reason:d.querySelector('[name=reason]').value.trim(),partners_agreed:true};
+          if(selected.length===1)values.product_id=available[selected[0]].id;
+          else values.product_allocations=selected.map(index=>({
+            product_id:available[index].id,amount:number(d.querySelector(`[name="part-${index}"]`).value,2,'1000000000000')
+          }));
+          supplierCostIntent(values,{state,basis:context,products:confirmed});
+          if(localMode()){
+            sheet('مراجعة خصم تكلفة البضاعة',`<p>الخصم: <b>${m(amount)}</b></p><p>${e(values.reason)}</p>
+              <p class="muted small">يُحفظ الخصم بانتظار التأكيد. يعرض كشف الحساب هنا الدين المؤكد حتى تتم المزامنة.</p>`,
+              [['حفظ بانتظار المزامنة',()=>submitCorrection(SUPPLIER_COST_DISCOUNT,values,context,()=>openDebts('suppliers'))],['رجوع',()=>supplierCostDiscount(context)]]);
+          }else prepareFinance(values,SUPPLIER_COST_DISCOUNT);
+        }catch(error){sheetError(d,friendly(error));}
+      }],['رجوع',closeSheet]]);
+    if(multi)dialog.querySelectorAll('[name="discount-product"]').forEach(input=>input.onchange=()=>{
+      dialog.querySelector('[name=agreed]').checked=false;
+      const chosen=dialog.querySelectorAll('[name="discount-product"]:checked').length>1;
+      dialog.querySelectorAll('[name="discount-product"]').forEach(row=>{row.closest('section').querySelector('[data-discount-part]').hidden=!chosen||!row.checked;});
+    });
+  }
   function adjustSupplierInvoice(context,action){
     if(busy||state.pending||page!=='suppliers')return;
     if(action===INVOICE_DISCOUNT&&!state.opening_locked)return showError('ثبّت أرقام البداية قبل تسجيل خصم الفاتورة.');
     try{
-      openOwnerInvoiceAdjustment({context,action,sheet,error:sheetError,onSubmit:values=>run(async()=>{
-        if(navigator.onLine===false)throw Error('اتصل بالإنترنت لتأكيد تعديل الفاتورة.');
-        const fresh=await flow.load();
-        if(Number(fresh.supplier_invoice_adjustments_bridge)!==1)throw Error('تعديل الفاتورة يحتاج تحديث الخادم.');
-        return flow.command(action,values);
-      },()=>{closeSheet();say(action===INVOICE_DISCOUNT?'تم تسجيل خصم الفاتورة':'تم تسجيل المرتجع');openDebts('suppliers');})});
+      if(!canAdjustInvoice(context,action))throw Error('هذا التعديل يحتاج اتصالًا بالخادم.');
+      openOwnerInvoiceAdjustment({context,action,sheet,error:sheetError,offline:localMode(),onSubmit:values=>{
+        if(localMode()){
+          const offlineAction=action===INVOICE_DISCOUNT?INVOICE_DISCOUNT:PURCHASE_RETURN;
+          return submitCorrection(offlineAction,values,context,()=>openDebts('suppliers'));
+        }
+        return run(async()=>{
+          const fresh=await flow.load();
+          if(Number(fresh.supplier_invoice_adjustments_bridge)!==1)throw Error('تعديل الفاتورة يحتاج تحديث الخادم.');
+          return flow.command(action,values);
+        },()=>{closeSheet();say(action===INVOICE_DISCOUNT?'تم تسجيل خصم الفاتورة':'تم تسجيل المرتجع');openDebts('suppliers');});
+      }});
     }catch(error){showError(friendly(error));}
   }
   function returnFromLedger(){
     ledgerPositions[page]=window.scrollY;
     go(ledgerOrigin);
     window.scrollTo(0,ledgerScroll);
+  }
+  async function readDebts(fresh){
+    const debts=await api.rpc('get_sharikx2_debt_balances_v2',{p_project_id:project.id});
+    try{offline.cacheDebts(fresh,debts);}catch{/* The live ledger can still render if local storage is unavailable. */}
+    return debts;
+  }
+  const debtPendingMarkup=(kind,id)=>offlineDebtPaymentsMarkup(offline.pendingDebt(kind,id),accountName,offline.review());
+  function submitDebtPayment(action,capability,values,done){
+    if(!localMode())return operating(action,capability,values,done);
+    return run(()=>offline.enqueue(state,action,values),()=>{
+      closeSheet();
+      say('حُفظت الدفعة بانتظار المزامنة.');
+      done();
+    });
   }
   function openDebts(kind,customerId){
     if(busy)return;
@@ -1052,8 +1187,13 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,offlineShell
     page=kind;debtData=null;debtsPage(kind);
     run(async()=>{
       try{
-        const [debts,fresh]=await Promise.all([api.rpc('get_sharikx2_debt_balances_v2',{p_project_id:project.id}),flow.load()]);
-        return {debts,fresh};
+        if(localMode()){
+          const fresh=flow.offlineCached(),debts=offline.cachedDebts();
+          if(!debts)throw Error('افتح حسابات الزبائن أو الموردين مرة وأنت متصل لتصبح متاحة دون اتصال.');
+          return {debts,fresh};
+        }
+        const fresh=await flow.load();
+        return {debts:await readDebts(fresh),fresh};
       }catch(error){return {error};}
     },({debts,fresh,error})=>{
       if(error){
@@ -1074,7 +1214,9 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,offlineShell
     }
     if(kind==='suppliers'){
       frame('<section class="owner-suppliers debt-directory-stack" data-owner-suppliers></section>','<button class="outline" data-new>+ إضافة مورد</button>');
-      renderOwnerSuppliers({container:app.querySelector('[data-owner-suppliers]'),api,projectId:project.id,snapshot:debtData,view:supplierView,isCurrent:()=>alive()&&page==='suppliers'&&!busy,onPay:Number(state.supplier_payment_bridge)===1?paySupplier:undefined,onInvoiceAdjust:Number(state.supplier_invoice_adjustments_bridge)===1?adjustSupplierInvoice:undefined});
+      renderOwnerSuppliers({container:app.querySelector('[data-owner-suppliers]'),api,projectId:project.id,snapshot:debtData,view:supplierView,isCurrent:()=>alive()&&page==='suppliers'&&!busy,offline:localMode(),pendingMarkup:id=>debtPendingMarkup('suppliers',id),onPay:Number(state.supplier_payment_bridge)===1?paySupplier:undefined,readHistory:id=>offline.details(state,'supplier').find(row=>row.id===id)?.data,saveHistory:saveDetail('supplier'),canInvoiceAdjust:canAdjustInvoice,
+        onCostDiscount:Number(state.supplier_adjustment_bridge)===1&&(!localMode()||Number(state.offline_supplier_discounts_bridge)===1)?supplierCostDiscount:undefined,
+        onInvoiceAdjust:localMode()?adjustSupplierInvoice:Number(state.supplier_invoice_adjustments_bridge)===1?adjustSupplierInvoice:undefined});
       on('[data-new]',()=>newContact('supplier',()=>openDebts('suppliers')));return;
     }
     frame(`<div class="op-two"><button type="button" class="outline" data-customer-tab="active">ديون عالقة</button><button type="button" class="outline" data-customer-tab="archive">أرشيف السداد</button></div><div class="op-search debt-search">${icon('search')}<input type="search" data-customer-search aria-label="بحث بالاسم أو رقم الجوال" placeholder="بحث بالاسم أو رقم الجوال"></div><section class="debt-directory-summary" data-customer-summary></section><div class="debt-directory-stack" data-customer-rows aria-live="polite"></div><button type="button" class="outline" data-customer-more>تحميل المزيد</button>`,
@@ -1106,31 +1248,37 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,offlineShell
   function openCustomerLedger(id){
     const person=normalizeDebtSnapshot(debtData,'customers').rows.find(row=>String(row.id)===String(id));
     if(!person)return;
-    const correction=Number(state.debt_action_bridge)===1;
+    const correction=Number(state.debt_action_bridge)===1&&(!localMode()||Number(state.offline_corrections_bridge)===1);
+    const saveLedger=saveDetail('customer');
+    const cachedLedger=localMode()?offline.details(state,'customer').find(row=>row.id===person.id)?.data:undefined;
     openOwnerCustomerLedger({api,projectId:project.id,container:app,person,sheet,isCurrent:()=>alive()&&page==='customers'&&!busy,
-      onCollect:Number(state.collection_bridge)===1?collect:undefined,
+      offline:localMode(),cachedLedger,saveLedger:ledger=>saveLedger(person.id,ledger),pendingMarkup:debtPendingMarkup('customers',person.id),
+      onCollect:Number(state.collection_bridge)===1&&!offline.pendingDebt('customers',person.id).length?collect:undefined,
       onWriteoff:correction?customerCorrection:undefined,onTransfer:correction?customerCorrection:undefined,
-      onReturn:Number(state.return_bridge)===1?saleReturn:undefined,
+      onReturn:Number(state.return_bridge)===1&&(!localMode()||Number(state.offline_corrections_bridge)===1)?saleReturn:undefined,
       onDebtSale:row=>{if(cart().length)flow.holdSale();flow.draft('payment',{as_debt:true,customer_id:row.id});go('sale');}});
   }
   function collect(person){
-    openOwnerCustomerCollection({person,accounts:accounts(),defaultAccountId:defaultAccount()?.id,sheet,sheetError,
+    openOwnerCustomerCollection({person,accounts:accounts().filter(account=>account.active!==false),defaultAccountId:defaultAccount()?.id,sheet,sheetError,
       onBack:()=>openCustomerLedger(person.id),
-      onSubmit:values=>operating('collect_customer','collection_bridge',values,()=>openDebts('customers',person.id))});
+      onSubmit:values=>submitDebtPayment('collect_customer','collection_bridge',values,()=>openDebts('customers',person.id))});
   }
   function customerCorrection(person,sale){
     const targets=sale?normalizeDebtSnapshot(debtData,'customers').rows.filter(row=>row.id!==person.id&&row.active!==false):[];
     openOwnerDebtCorrection({person,sale,targets,sheet,sheetError,
       onBack:()=>openCustomerLedger(person.id),
-      onSubmit:values=>operating('debt_action','debt_action_bridge',values,()=>openDebts('customers',person.id))});
+      onSubmit:values=>localMode()?submitCorrection('debt_action',values,sale,()=>openDebts('customers',person.id)):operating('debt_action','debt_action_bridge',values,()=>openDebts('customers',person.id))});
   }
   function paySupplier(row){
+    if(offline.pendingDebt('suppliers',row.id).length)return say('في دفعة محفوظة لهذا المورد. زامنها قبل تسجيل دفعة ثانية.');
+    const openPayment=person=>openOwnerSupplierPayment({person,accounts:accounts().filter(account=>account.active!==false),projectId:project.id,sheet,sheetError,isCurrent:()=>alive()&&page==='suppliers',
+      onSubmit:values=>submitDebtPayment('supplier_payment','supplier_payment_bridge',values,()=>openDebts('suppliers'))});
     run(async()=>{
-      const [balances,fresh]=await Promise.all([api.rpc('get_sharikx2_debt_balances_v2',{p_project_id:project.id}),flow.load()]);state=fresh;
-      const person=normalizeDebtSnapshot(balances,'suppliers').rows.find(person=>person.id===row.id);
-      if(!person)throw Error('المورد غير متاح الآن');debtData=balances;return person;
-    },person=>openOwnerSupplierPayment({person,accounts:accounts(),projectId:project.id,sheet,sheetError,isCurrent:()=>alive()&&page==='suppliers',
-      onSubmit:values=>operating('supplier_payment','supplier_payment_bridge',values,()=>openDebts('suppliers'))}));
+      if(!localMode()){state=await flow.load();debtData=await readDebts(state);}
+      const person=normalizeDebtSnapshot(debtData,'suppliers').rows.find(person=>person.id===row.id);
+      if(!person)throw Error('المورد غير متاح الآن');
+      return person;
+    },openPayment);
   }
   function newContact(kind,created){
     const customer=kind==='customer';
@@ -1150,9 +1298,21 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,offlineShell
         flow.draft('payment',{...pay,payments,customer_id:cust,composed:true,as_debt:false});closeSheet();render();}],['رجوع',closeSheet]]);
   }
   function saleReturn(saleId,customerId){
-    run(()=>api.sale(project.id,saleId),sale=>{
-      openOwnerSaleReturn({sale,projectId:project.id,saleId,accounts:accounts(),sheet,sheetError,
-        onSubmit:values=>operating('sale_return','return_bridge',values,()=>customerId?openDebts('customers',customerId):reload('history'))});
+    const saveSale=saveDetail('sale');
+    const done=()=>customerId?openDebts('customers',customerId):reload('history');
+    run(async()=>{
+      if(!localMode()){
+        const sale=await api.sale(project.id,saleId);
+        if(sale?.id===saleId&&sale.project_id===project.id)saveSale(saleId,sale);
+        return sale;
+      }
+      if(Number(state[correctionProtocols.sale_return.capability])!==1)throw Error('إرجاع المبيعة يحتاج اتصالًا بالخادم.');
+      const sale=cachedSale(saleId,customerId);
+      if(!sale)throw Error('افتح تفاصيل المبيعة مرة وأنت متصل قبل تسجيل المرتجع دون اتصال.');
+      return sale;
+    },sale=>{
+      openOwnerSaleReturn({sale,projectId:project.id,saleId,accounts:accounts().filter(account=>account.active!==false),sheet,sheetError,
+        onSubmit:values=>localMode()?submitCorrection('sale_return',values,sale,done):operating('sale_return','return_bridge',values,done)});
     });
   }
   function shareAgreement(exiting){
@@ -1170,7 +1330,7 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,offlineShell
   }
   function reportsPage(){
     frame('<div data-reports></div>');
-    renderReports({api,project,container:app.querySelector('[data-reports]'),state:reportState,headingActions:app.querySelector('[data-heading-actions]'),isCurrent:()=>alive()&&page==='reports',onAccounts:()=>reload('accounts'),onPlans:plans})
+    renderReports({api,project,container:app.querySelector('[data-reports]'),state:reportState,headingActions:app.querySelector('[data-heading-actions]'),isCurrent:()=>alive()&&page==='reports',onAccounts:()=>reload('accounts'),pendingCount:offline.rows().length,onPending:showPendingOperations})
       .catch(error=>showError(friendly(error)));
   }
 
@@ -1202,7 +1362,7 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,offlineShell
   }
   function requestDevice(){const from=page;run(()=>devices.request(()=>alive()&&page===from),value=>{deviceInfo=value;if(value.is_active){run(guardedLoad,fresh=>{openOwnerHome(fresh);resumeOffline();});return;}render();say('تم تأكيد طلب نقل التحكم');});}
   // ---------- settings (Figma 54 main, 55 share, 56 device) — same rows as the Android OwnerSettingsView ----------
-  let settingsFrom='cashier',sharing=null,sharingRead=null,ownerAccess=null,ownerAccessRead=null;
+  let settingsFrom='cashier',shareFrom='settings',sharing=null,sharingRead=null,ownerAccess=null,ownerAccessRead=null;
   const ownerPathDevice=Object.freeze({projectId:project.id,mode:'owner',identityStorage:window.localStorage});
   const sharingLabel=()=>sharing==='error'?'تعذر التحقق':!sharing?'جارٍ التحقق…':sharing.share_pin?'مفعّلة':'غير مفعّلة';
   const accessLabel=()=>ownerAccess==='error'?'تعذر التحقق':!ownerAccess?'جارٍ التحقق…':ownerAccess.googleLinked?'مرتبطة':'غير مرتبطة';
@@ -1240,12 +1400,13 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,offlineShell
     const updateStatus=(key,label,ready)=>{const status=app.querySelector(`[data-s="${key}"] em`);if(current()&&status){status.textContent=label();status.className=ready()?'ok':'muted';}};
     if(!sharing)void readSharing().then(()=>updateStatus('share',sharingLabel,()=>!!sharing?.share_pin));
     if(!ownerAccess)void readOwnerAccess().then(()=>updateStatus('google',accessLabel,()=>!!ownerAccess?.googleLinked));
-    const actions={business:()=>openBusinessType({owner:app,projectId:project.id,isCurrent:()=>alive()&&page==='settings',onSaved:()=>{say('تم حفظ نوع النشاط على هذا الجهاز');settingsPage();}}),currency:()=>go('set_currency'),accounts:manageAccounts,share:()=>go('set_share'),history:()=>reload('history'),
+    const actions={business:()=>openBusinessType({owner:app,projectId:project.id,isCurrent:()=>alive()&&page==='settings',onSaved:()=>{say('تم حفظ نوع النشاط على هذا الجهاز');settingsPage();}}),currency:()=>go('set_currency'),accounts:manageAccounts,share:()=>openShare('settings'),history:()=>reload('history'),
       pin:()=>openOwnerPassword({api,projectId:project.id,mode:'owner',owner:app,isCurrent:current,ownerPathDevice}),google:()=>go('set_google'),recovery:()=>go('set_recovery'),device:()=>run(devices.load,value=>{deviceInfo=value;go('set_device');}),
       plan:plans,faq:()=>go('set_faq'),support:()=>go('set_support'),privacy:()=>go('set_privacy'),
       logout:()=>{if(confirm('تسجيل الخروج من المحل على هذا المتصفح؟'))onExit();},delete:appOnly};
     app.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>actions[b.dataset.s]?.());
   }
+  function openShare(from){shareFrom=from;sharing=null;go('set_share');}
   function sharePage(){
     const current=()=>alive()&&page==='set_share';
     const pin=sharing?.share_pin;
@@ -1256,7 +1417,7 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,offlineShell
     settingsShell('مشاركة المحل',`<h2>رمز المشاركة</h2><p class="muted">شاركه مع شركائك. يدخلون به من «عندي رمز مشاركة» في شاشة البداية.</p>
       <div class="op-card op-code"><b dir="ltr">${pin?e(pin.split('').join('  ')):'— — — —'}</b><small class="muted" role="status">${pin?'رمز من 4 أرقام':sharingLabel()}</small></div>
       <div class="op-card"><b>ماذا يرى الشريك</b>${sees.map(([mark,label,help])=>`<div class="op-row"><span>${e(label)}${help?`<br><small class="muted">${e(help)}</small>`:''}</span><b class="${mark==='✓'?'ok':'danger'}">${mark}</b></div>`).join('')}</div>
-      <div class="op-card"><b>متاحة في الخطتين</b><small class="muted">تغيير الرمز يمنع استخدام الرمز القديم للدخول الجديد. يظل الشركاء الحاليون قادرين على المشاهدة.</small></div>`,footer);
+      <div class="op-card"><b>متاحة في الخطتين</b><small class="muted">تغيير الرمز يمنع استخدام الرمز القديم للدخول الجديد. يظل الشركاء الحاليون قادرين على المشاهدة.</small></div>`,footer,shareFrom);
     const view=app.firstElementChild;
     if(!sharing)void readSharing().then(()=>{if(current()&&view.isConnected)sharePage();});
     const edit=()=>{
@@ -1333,12 +1494,16 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,offlineShell
     if(alive()&&!busy&&syncPages()&&!app.querySelector('dialog[open]'))render();
   }
   window.addEventListener('online',resumeOffline);
+  window.addEventListener('pageshow',resumeOffline);
+  window.addEventListener('focus',resumeOffline);
   window.addEventListener('offline',connectionLost);
   document.addEventListener('visibilitychange',resumeOffline);
   run(localMode()?flow.offlineCached:guardedLoad,value=>{openOwnerHome(value);resumeOffline();});
   return ()=>{
     closed=true;closeSheet();loading(false);
     window.removeEventListener('online',resumeOffline);
+    window.removeEventListener('pageshow',resumeOffline);
+    window.removeEventListener('focus',resumeOffline);
     window.removeEventListener('offline',connectionLost);
     document.removeEventListener('visibilitychange',resumeOffline);
   };

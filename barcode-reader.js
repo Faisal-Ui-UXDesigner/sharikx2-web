@@ -7,13 +7,24 @@ async function loadLibrary(){
   if(!globalThis.ZXing?.MultiFormatReader)throw new Error('Barcode reader unavailable');
   return globalThis.ZXing;
  });
- return libraryPromise;
+ return libraryPromise.catch(error=>{libraryPromise=null;throw error;});
 }
 export async function createBarcodeReader(){
  if(typeof globalThis.BarcodeDetector==='function'){
-  const detector=new globalThis.BarcodeDetector({formats:[...PRODUCT_BARCODE_FORMATS]});
-  return {interval:160,detect:source=>detector.detect(source)};
+  try{
+   const detector=new globalThis.BarcodeDetector({formats:[...PRODUCT_BARCODE_FORMATS]});
+   let fallback;
+   return {interval:160,async detect(source){
+    if(fallback)return fallback.detect(source);
+    try{return await detector.detect(source);}
+    catch{fallback=await createCanvasReader();return fallback.detect(source);}
+   }};
+  }catch{/* Use the bundled decoder if native formats are unavailable. */}
  }
+ return createCanvasReader();
+}
+
+async function createCanvasReader(){
  const zxing=await loadLibrary(),reader=new zxing.MultiFormatReader();
  const hints=new Map([[zxing.DecodeHintType.POSSIBLE_FORMATS,ZXING_FORMATS.map(name=>zxing.BarcodeFormat[name])]]);
  reader.setHints(hints);

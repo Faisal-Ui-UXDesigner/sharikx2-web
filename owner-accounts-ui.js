@@ -20,7 +20,7 @@ const formula=[
  ['inventory','قيمة البضاعة','+'],['suppliers','ديون الموردين','−']
 ];
 const formulaMarkup=()=>`<div class="account-formula" role="group" aria-label="مكوّنات صافي قيمة المشروع">${formula.map(([section,label,sign])=>`${sign?`<span aria-hidden="true">${sign}</span>`:''}<button type="button" data-account-section-link="${section}">${label}</button>`).join('')}</div>`;
-export async function renderOwnerAccounts({container,api,project,state,isCurrent=()=>true,onApprove,onHistory,onCustomers,onSuppliers,onManage,onTransfer}){
+export async function renderOwnerAccounts({container,api,project,state,isCurrent=()=>true,onApprove,onHistory,onCustomers,onSuppliers,onManage,onTransfer,onEditAccount}){
  const token=Symbol();versions.set(container,token);
  const current=()=>container.isConnected&&versions.get(container)===token&&isCurrent();if(!current())return;
  try{
@@ -38,16 +38,18 @@ export async function renderOwnerAccounts({container,api,project,state,isCurrent
   const retainedMarkup=state.retained_rate!=null&&state.retained_cap!=null
    ?`<section class="op-card owner-retained"><div class="op-row"><span>النسبة</span><b><bdi>${escape(state.retained_rate)}%</bdi></b></div><div class="op-row"><span>السقف</span><b>${escape(amount(state.retained_cap))}</b></div>${retained?.retained!=null?`<div class="op-row"><span>المتجمع للمحل</span><b class="positive">${escape(amount(retained.retained))}</b></div>`:''}</section>`
    :'<p class="muted small">تفاصيل حصة المحل غير متاحة في هذه القراءة</p>';
-  container.innerHTML=`<article class="op-card owner-value"><div class="op-row"><small class="muted">صافي قيمة المشروع</small><bdi class="muted small">${escape(day.slice(5,7)+'-'+day.slice(0,4))}</bdi></div><strong class="${Number(s.net_project_value)<0?'negative':''} ${net.length>14?'owner-value-compact':''}">${escape(net)}</strong>${formulaMarkup()}${Number(s.supplier_credit)>0?`<p class="muted small">ويُضاف رصيدك الدائن عند الموردين: ${escape(amount(s.supplier_credit))}</p>`:''}</article>
+  container.innerHTML=`<article class="op-card owner-value"><small class="muted">صافي قيمة المشروع</small><strong class="${Number(s.net_project_value)<0?'negative':''} ${net.length>14?'owner-value-compact':''}">${escape(net)}</strong>${formulaMarkup()}${Number(s.supplier_credit)>0?`<p class="muted small">ويُضاف رصيدك الدائن عند الموردين: ${escape(amount(s.supplier_credit))}</p>`:''}</article>
     <section data-owner-daily><h2>ملخص اليوم</h2>${listSkeleton('جارٍ تحميل ملخص اليوم',2)}</section>
     <section class="owner-account-section"><h2>الديون الحالية</h2><div class="owner-account-grid">${tile('ديون لك على الزبائن',s.customer_debt,'','data-owner-customers data-account-section="customers"')}${tile('ديون عليك للموردين',s.supplier_debt,'negative','data-owner-suppliers data-account-section="suppliers"')}</div></section>
     <section class="op-card owner-liquidity" data-account-section="liquidity" tabindex="-1">
-     <div class="op-row"><h2>السيولة</h2><div class="owner-liquidity-actions">
-     ${onManage?`<button type="button" class="outline" data-owner-manage-accounts aria-label="إدارة حسابات الدفع">${icon('edit',20)}</button>`:''}
-     ${onTransfer&&s.accounts.length>1?`<button type="button" class="outline" data-owner-transfer aria-label="تحويل بين الحسابات">${icon('transfer',20)}</button>`:''}</div></div>
-     <div class="op-row"><span class="muted">إجمالي السيولة</span><strong>${escape(amount(s.liquidity))}</strong></div>
-     ${s.accounts.map(account=>`<button type="button" class="owner-liquidity-row" data-account-statement="${escape(account.id)}" aria-label="حركات حساب ${escape(account.name)}"><b>${escape(account.name)}</b><span class="${Number(account.balance)<0?'negative':''}"><bdi>${escape(amount(account.balance))}</bdi></span></button>`).join('')}
-     <button type="button" class="outline" data-owner-statement>كشف الحساب وحركة الحسابات</button>
+     <h2>السيولة</h2>
+     <div class="op-row owner-liquidity-total"><span class="muted">إجمالي السيولة</span><strong>${escape(amount(s.liquidity))}</strong></div>
+     <div class="owner-liquidity-list">${s.accounts.map(account=>`<article class="owner-liquidity-entry">
+       <button type="button" class="owner-liquidity-row" data-account-statement="${escape(account.id)}" aria-label="حركات حساب ${escape(account.name)}"><b>${escape(account.name)}</b><span class="${Number(account.balance)<0?'negative':''}">الرصيد الحالي: <bdi>${escape(amount(account.balance))}</bdi></span></button>
+       <div class="owner-liquidity-actions">${onEditAccount?`<button type="button" class="outline" data-owner-edit-account="${escape(account.id)}" aria-label="تعديل اسم ${escape(account.name)}">${icon('edit',20)}</button>`:''}
+       ${onTransfer&&s.accounts.length>1?`<button type="button" class="outline" data-owner-transfer="${escape(account.id)}" aria-label="تحويل من ${escape(account.name)}">${icon('transfer',20)}</button>`:''}</div></article>`).join('')}</div>
+     <div class="owner-liquidity-footer">${onManage?'<button type="button" class="outline" data-owner-manage-accounts>إدارة حسابات الدفع</button>':''}
+     <button type="button" class="outline" data-owner-statement>كشف الحساب وحركة الحسابات</button></div>
     </section>
     <section class="owner-account-section" data-account-section="inventory" tabindex="-1"><h2>البضاعة الحالية</h2><div class="owner-account-grid">${tile('بسعر الشراء',s.inventory_cost)}${saleValue===null?'<article class="op-card owner-account-tile"><small class="muted">بسعر البيع</small><strong>—</strong></article>':tile('بسعر البيع',saleValue)}</div></section>
     <section data-owner-month><h2>الأرباح والخسائر للشهر الحالي</h2><p class="muted small">الفترة <bdi>${from}</bdi> إلى <bdi>${day}</bdi></p><p role="status">جارٍ تحميل ملخص الشهر…</p></section>
@@ -61,7 +63,8 @@ export async function renderOwnerAccounts({container,api,project,state,isCurrent
    target?.scrollIntoView({block:'start'});
   });
   container.querySelector('[data-owner-manage-accounts]')?.addEventListener('click',()=>{if(current())onManage?.();});
-  container.querySelector('[data-owner-transfer]')?.addEventListener('click',()=>{if(current())onTransfer?.();});
+  container.querySelectorAll('[data-owner-transfer]').forEach(button=>button.onclick=()=>{if(current())onTransfer?.(button.dataset.ownerTransfer);});
+  container.querySelectorAll('[data-owner-edit-account]').forEach(button=>button.onclick=()=>{if(current())onEditAccount?.(button.dataset.ownerEditAccount);});
   const showStatement=accountId=>{if(current())openOwnerAccountStatement({owner:container,api,project,state,accountId,isCurrent:current});};
   container.querySelector('[data-owner-statement]').onclick=()=>showStatement('');
   container.querySelectorAll('[data-account-statement]').forEach(button=>button.onclick=()=>showStatement(button.dataset.accountStatement));
@@ -78,7 +81,7 @@ export async function renderOwnerAccounts({container,api,project,state,isCurrent
    daily.innerHTML='<h2>ملخص اليوم</h2><p role="alert"></p><p class="muted small">ربح اليوم غير متاح؛ لا نعتبر المبيعات ناقص المصاريف ربحًا دون تكلفة البضاعة والمرتجعات.</p><button class="outline" data-retry-owner-daily>إعادة تحميل ملخص اليوم</button>';
    monthly.innerHTML='<h2>الأرباح والخسائر للشهر الحالي</h2><p class="muted">ملخص الشهر غير متاح حاليًا.</p>';
    daily.querySelector('[role=alert]').textContent=error?.message||'تعذر تحميل ملخص اليوم';
-   daily.querySelector('button').onclick=()=>{if(current())void renderOwnerAccounts({container,api,project,state,isCurrent,onApprove,onHistory,onCustomers,onSuppliers,onManage,onTransfer});};
+   daily.querySelector('button').onclick=()=>{if(current())void renderOwnerAccounts({container,api,project,state,isCurrent,onApprove,onHistory,onCustomers,onSuppliers,onManage,onTransfer,onEditAccount});};
   }}
  }catch(error){if(current()){container.innerHTML='<p role="alert"></p>';container.querySelector('p').textContent=error.message||'تعذر قراءة الحسابات';}}
 }

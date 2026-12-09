@@ -23,7 +23,7 @@ function captured(snapshot){
 export function purchaseReturnSnapshot(history,projectId,supplierId,purchaseId){
  if(history?.supplier?.id!==supplierId||history.supplier.project_id!==projectId||!Array.isArray(history.purchases)||!Array.isArray(history.purchase_returns))throw invalid();
  const invoices=history.purchases.filter(row=>row?.id===purchaseId),invoice=invoices[0];
- if(invoices.length!==1||invoice.project_id!==projectId||invoice.supplier_id!==supplierId||!['completed','paid','received','partially_returned','partially_paid','debt','credit'].includes(invoice.status)||!Array.isArray(invoice.items)||!invoice.items.length)throw new Error('لا توجد أصناف قابلة للإرجاع في هذه الفاتورة');
+ if(invoices.length!==1||invoice.project_id!==projectId||invoice.supplier_id!==supplierId||!['completed','paid','received','partially_returned','partially_paid','debt','credit','unpaid'].includes(invoice.status)||!Array.isArray(invoice.items)||!invoice.items.length)throw new Error('لا توجد أصناف قابلة للإرجاع في هذه الفاتورة');
  const itemIds=new Set(invoice.items.map(row=>row?.id)),returned=new Map(),returnIds=new Set(),returnItemIds=new Set();
  if(itemIds.size!==invoice.items.length||[...itemIds].some(id=>!identity(id)))throw invalid();
  for(const record of history.purchase_returns){

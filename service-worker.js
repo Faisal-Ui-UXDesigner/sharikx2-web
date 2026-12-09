@@ -1,9 +1,9 @@
-const CACHE='sharikx2-shell-v211';
+const CACHE='sharikx2-shell-v215';
 // Explicit audit-zone parsing is shared across the complete financial UI.
 // New model uses the same static-only cache boundary as legacy screens.
 const SHELL=['./','./index.html','./styles.css','./app.js','./project-session.js','./owner-path-store.js','./owner-path-ui.js','./owner-path.css','./owner-path-icons.js','./owner-path-privacy.js','./api.js','./pagination.js','./product-contract.js','./ui.js','./reports.js','./report-ui.js','./subscription.js','./operations.js','./expense.js','./expense-mutation.js','./sale.js','./customer.js','./activity.js','./transfer.js','./purchase.js','./payment.js','./collection.js','./return.js','./return-ui.js','./financial.js','./statement.js','./accounts-ui.js','./inventory.js','./inventory-ui.js','./inventory-mutation.js','./onboarding.js','./icons.js','./icon.svg','./manifest.webmanifest','./assets/cairo_regular.ttf','./assets/cairo_semibold.ttf','./assets/cairo_bold.ttf','./assets/icon_cashier_colorful.png','./assets/icon_customer_debt_colorful.png','./assets/icon_supplier_debt_colorful.png','./assets/icon_expense_colorful.png','./assets/icon_purchase_colorful.png'];
 SHELL.push('./supplier-history.js','./supplier-invoice-details-ui.js');
-SHELL.push('./owner-path-money.js','./owner-path-storage.js','./owner-offline-trade.js');
+SHELL.push('./owner-path-money.js','./owner-path-storage.js','./owner-offline-trade.js','./owner-offline-debt-ui.js','./owner-offline-corrections.js');
 SHELL.push('./primary-page-ui.js','./owner-inventory-preferences.js','./owner-sale-picker-ui.js');
 SHELL.push('./project-phone.js','./owner-partners-ui.js','./owner-partner-movements.js','./owner-approval-availability.js');
 SHELL.push('./owner-sale-return.js','./owner-sale-return-ui.js');
@@ -15,7 +15,7 @@ SHELL.push('./owner-accounts-ui.js','./owner-approval-history.js','./owner-appro
 SHELL.push('./approval-xlsx.js');
 SHELL.push('./owner-operation-history.js','./owner-operation-details-ui.js','./owner-operation-history-ui.js');
 SHELL.push('./barcode-reader.js','./vendor/zxing.min.js','./pwa-install.js','./assets/pwa-192.png','./assets/pwa-512.png','./assets/apple-touch-icon.png');
-SHELL.push('./receipt.js','./receipt-api.js','./receipt-ui.js','./expense-details-ui.js');
+SHELL.push('./receipt.js','./receipt-photo.js','./receipt-api.js','./receipt-ui.js','./expense-details-ui.js');
 SHELL.push('./receipt-upload.js','./receipt-upload-api.js','./receipt-upload-ui.js','./receipt-picker-ui.js');
 SHELL.push('./supplier-old-debt-model.js');
 SHELL.push('./supplier-payment-receipt.js');

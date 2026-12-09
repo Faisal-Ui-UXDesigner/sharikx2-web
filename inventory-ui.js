@@ -20,12 +20,12 @@ import {ownerInventoryPreferences} from './owner-inventory-preferences.js';
 const activeRenders=new WeakMap();
 
 const formatQuantity=new Intl.NumberFormat('ar-u-nu-latn',{maximumFractionDigits:3});
-function inventoryTableMarkup(rows,aliases,canEdit,pendingPurchases){
+function inventoryTableMarkup(rows,aliases,canEdit,pendingPurchases,pendingPurchaseReturns){
  const label=row=>aliases[row.category]||row.category||'بدون تصنيف';
- const pendingRow=row=>{
-  const quantity=pendingPurchases?.get(row.id);
-  return quantity>0?`<tr class="inventory-pending-purchase"><td colspan="${canEdit?5:4}">شراء بانتظار المزامنة: <bdi>${escape(formatQuantity.format(quantity))} ${escape(row.base_unit||row.displayUnit)}</bdi></td></tr>`:'';
- };
+ const pendingRow=row=>[[pendingPurchases,'شراء'],[pendingPurchaseReturns,'مرتجع شراء']].map(([pending,label])=>{
+  const quantity=pending?.get(row.id);
+  return quantity>0?`<tr class="inventory-pending-purchase"><td colspan="${canEdit?5:4}">${label} بانتظار المزامنة: <bdi>${escape(formatQuantity.format(quantity))} ${escape(row.base_unit||row.displayUnit)}</bdi></td></tr>`:'';
+ }).join('');
  return `<table class="inventory-product-table"><colgroup><col class="inventory-name"><col class="inventory-category"><col class="inventory-quantity"><col class="inventory-price">${canEdit?'<col class="inventory-edit">':''}</colgroup><thead><tr><th scope="col">الاسم</th><th scope="col">التصنيف</th><th scope="col">الكمية</th><th scope="col">سعر البيع</th>${canEdit?'<th scope="col" aria-label="تعديل"></th>':''}</tr></thead>
  <tbody>${rows.map(row=>`<tr data-inventory-row="${escape(row.id)}"><th scope="row">${canEdit?`<button type="button" data-product-id="${escape(row.id)}" title="${escape(row.name)}">${escape(row.name)}</button>`:escape(row.name)}</th><td title="${escape(label(row))}">${escape(label(row))}</td><td><bdi>${escape(formatQuantity.format(row.quantity))} ${escape(row.displayUnit)}</bdi></td><td><bdi>${escape(money(row.saleUnitPrice,4))}</bdi></td>${canEdit?`<td><button type="button" data-edit-product="${escape(row.id)}" aria-label="تعديل ${escape(row.name)}">${icon('edit',18)}</button></td>`:''}</tr>${pendingRow(row)}`).join('')}</tbody></table>`;
 }
@@ -88,9 +88,10 @@ export async function renderInventory(options){
  await show(compact?'current':view.getState().tab);
 }
 
-async function renderCurrentInventory({api,projectId,project,container,isCurrent,mode,onSaved,onPlans,view,headingActions,ownerPathDevice,saveNew,onCreated,beforeWrite,onCorrect,confirmedProducts,pendingPurchases}){
+async function renderCurrentInventory({api,projectId,project,container,isCurrent,mode,onSaved,onPlans,view,headingActions,ownerPathDevice,saveNew,onCreated,beforeWrite,onCorrect,confirmedProducts,pendingPurchases,pendingPurchaseReturns}){
  const compact=!!headingActions,owner=mode==='owner',cached=Array.isArray(confirmedProducts);
  const preferences=ownerPathDevice?ownerInventoryPreferences(api,projectId,ownerPathDevice):null;
+ const preferenceRead=cached?Promise.resolve(null):(preferences?preferences.load():api.financeState(projectId)).catch(error=>({error}));
  const rows=(cached?confirmedProducts:await api.allRows('products',projectId,'*',{active:'eq.true'})).map(normalizeProduct);
  if(!isCurrent()||!container.isConnected)return;
  const productsById=new Map(rows.map(row=>[String(row.id),row]));
@@ -98,7 +99,9 @@ async function renderCurrentInventory({api,projectId,project,container,isCurrent
  const cachedPopularity=readInventoryPopularity(api,projectId);
  let popularity=cachedPopularity.counts||new Map(),popularityLoaded=cachedPopularity.counts!==null,popularityCached=cachedPopularity.cached;
  let settings={customCategories:[],hiddenCategories:[],aliases:{}},financeState={};
- try{if(!cached){const snapshot=await (preferences?preferences.load():api.financeState(projectId));settings=categorySettingsState(snapshot);financeState=snapshot.state||{};}}catch(error){if(owner&&!preferences)throw error;}
+ const snapshot=await preferenceRead;
+ if(snapshot?.error){if(owner&&!preferences)throw snapshot.error;}
+ else if(snapshot){settings=categorySettingsState(snapshot);financeState=snapshot.state||{};}
  if(!isCurrent()||!container.isConnected)return;
  const inventoryCategories=rows.map(row=>String(row.category||'').trim()).filter(Boolean);
  let pinned= new Set(pinnedIds(financeState));
@@ -106,11 +109,17 @@ async function renderCurrentInventory({api,projectId,project,container,isCurrent
   .filter(category=>!compact||inventoryCategories.includes(category));
  container.innerHTML=(compact?'':'<h2>البضاعة</h2>')+'<div data-inventory-summary></div>'+(!compact&&owner?'<button type="button" class="outline inventory-category-settings" data-category-settings>'+icon('filter',20)+'إعدادات البضاعة</button>':'')+'<div class="inventory-sticky-controls" data-inventory-controls><div class="inventory-search-wrap">'+icon('search',23)+'<input data-inventory-search type="search" aria-label="ابحث باسم الصنف أو الباركود" placeholder="ابحث باسم الصنف أو الباركود" enterkeyhint="search"></div>'+(!compact&&owner?'<div class="actions inventory-add-actions"><button type="button" class="primary" data-scan-add-product>'+icon('scan',22)+'<span>مسح باركود</span></button><button type="button" class="outline" data-add-product>'+icon('plus',22)+'<span>إضافة يدوياً</span></button></div>':'')+'<div class="inventory-category-bar" data-inventory-category-bar></div></div><h2 class="inventory-results-title">الأصناف الحالية</h2><div data-inventory-list></div>';
  const summary=container.querySelector('[data-inventory-summary]'),list=container.querySelector('[data-inventory-list]'),search=container.querySelector('[data-inventory-search]'),categoryBar=container.querySelector('[data-inventory-category-bar]');
- if(pendingPurchases?.size){
+ if(pendingPurchases?.size||pendingPurchaseReturns?.size){
   const note=container.ownerDocument.createElement('p');
   note.className='muted small';
-  note.textContent='كميات الشراء بانتظار المزامنة معروضة تحت كل صنف وغير مشمولة بالرصيد المؤكّد.';
+  note.textContent='كميات الشراء والمرتجعات المعلّقة معروضة تحت الصنف. الرصيد المعروض هو آخر رصيد مؤكّد.';
   summary.before(note);
+ }
+ if(cached){
+  const status=container.ownerDocument.createElement('p');
+  status.className='inventory-read-status muted small';
+  status.textContent='آخر بضاعة مؤكدة محفوظة على هذا المتصفح.';
+  container.prepend(status);
  }
  search.value=view.getState().query;
  let selectedCategory=view.getState().category;
@@ -168,7 +177,7 @@ async function renderCurrentInventory({api,projectId,project,container,isCurrent
   const filtered=filterProducts(sortPinnedRows(rows,{...financeState,inventoryPinnedIds:[...pinned]}),search.value,selectedCategory),visible=visibleInventoryRows(filtered,view.getState().visibleLimit);
   renderInventorySummary(summary,totals);
   const pinState=pinOperation?.model();
-  list.innerHTML=(compact&&visible.length?inventoryTableMarkup(visible,settings.aliases,owner&&!cached,pendingPurchases):visible.map(item=>inventoryCardMarkup(item,{aliases:settings.aliases,popularity:popularityLoaded?(popularity.get(String(item.id))||0):null,pinned:pinned.has(String(item.id)),mode,pinDisabled:pinState?.busy||!!pinState?.pending})).join(''))||'<p class="muted">'+(search.value.trim()?'لا توجد أصناف مطابقة للبحث.':'لا توجد أصناف في هذا التصنيف.')+'</p>';
+  list.innerHTML=(compact&&visible.length?inventoryTableMarkup(visible,settings.aliases,owner&&!cached,pendingPurchases,pendingPurchaseReturns):visible.map(item=>inventoryCardMarkup(item,{aliases:settings.aliases,popularity:popularityLoaded?(popularity.get(String(item.id))||0):null,pinned:pinned.has(String(item.id)),mode,pinDisabled:pinState?.busy||!!pinState?.pending})).join(''))||'<p class="muted">'+(search.value.trim()?'لا توجد أصناف مطابقة للبحث.':'لا توجد أصناف في هذا التصنيف.')+'</p>';
   if(filtered.length>visible.length){const more=document.createElement('button');more.type='button';more.className='outline';more.dataset.inventoryMore='true';more.textContent=`عرض المزيد من الأصناف (${filtered.length-visible.length})`;more.onclick=()=>{if(!current())return;const top=window.scrollY;view.dispatch({type:'more'});draw();window.scrollTo({top,behavior:'instant'});};list.append(more);}
  };
  const pinStatus=owner&&!cached?document.createElement('section'):null;

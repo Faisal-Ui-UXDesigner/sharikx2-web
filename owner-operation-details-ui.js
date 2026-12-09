@@ -48,7 +48,7 @@ function purchaseMarkup(model,returnId){
   ${returnedLines(record.items)||'<p class="muted small">تفاصيل أصناف هذا المرتجع غير متاحة في السجل.</p>'}</section>`).join('')}`;
 }
 
-export function openOwnerOperationDetails({api,owner,projectId,kind,id,returnId,isCurrent=()=>true,onReturn}){
+export function openOwnerOperationDetails({api,owner,projectId,kind,id,returnId,isCurrent=()=>true,onReturn,onSaleLoaded}){
  if(!owner?.isConnected||!isCurrent()||!Object.hasOwn(loaders,kind)||typeof id!=='string'||!id.trim()||owner.querySelector('.owner-operation-dialog'))return;
  const dialog=document.createElement('dialog'),previous=document.activeElement;
  dialog.className='owner-operation-dialog';
@@ -69,6 +69,7 @@ export function openOwnerOperationDetails({api,owner,projectId,kind,id,returnId,
    if(returnId&&returns?.filter(record=>record.id===returnId).length!==1)throw Error('تعذر التحقق من المرتجع المرتبط بهذه العملية.');
    if(kind==='sales'){
     body.innerHTML=saleMarkup(model,returnId);
+    onSaleLoaded?.(model.view.sale);
     button.hidden=!onReturn||!!returnId||['pending','draft','cancelled','returned','written_off'].includes(model.view.sale.status);
     button.onclick=()=>{if(!current()||busy||button.hidden)return;close();onReturn(id);};
    }else{

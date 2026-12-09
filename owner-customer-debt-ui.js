@@ -66,7 +66,7 @@ export function renderCustomerLedgerMovements({api,projectId,host,owner,person,l
  };
 }
 
-export function openOwnerCustomerLedger({api,projectId,container,person,isCurrent,sheet,onCollect,onWriteoff,onTransfer,onReturn,onDebtSale}){
+export function openOwnerCustomerLedger({api,projectId,container,person,isCurrent,sheet,onCollect,onWriteoff,onTransfer,onReturn,onDebtSale,offline=false,pendingMarkup='',cachedLedger,saveLedger}){
  if(!container.isConnected||!isCurrent()||container.querySelector('.owner-customer-ledger'))return;
  const dialog=document.createElement('dialog');
  dialog.className='supplier-account-page owner-customer-ledger';
@@ -79,7 +79,7 @@ export function openOwnerCustomerLedger({api,projectId,container,person,isCurren
   ${onDebtSale?'<button type="button" class="outline" data-ledger-sale>إضافة مبيعة بالدين</button>':''}
   ${person.calculated_debt>.009&&onCollect?'<button type="button" class="primary" data-ledger-collect>تسديد دفعة</button>':''}
   ${person.calculated_debt>.009&&onWriteoff?'<button type="button" class="outline danger-text" data-ledger-writeoff>شطب دين غير قابل للتحصيل</button>':''}
-  </div><h3>سجل الحركات</h3><div class="transaction-fields" data-customer-movements></div></div>`;
+  </div><h3>سجل الحركات</h3>${pendingMarkup}<div class="transaction-fields" data-customer-movements></div></div>`;
  const previous=document.activeElement;
  container.append(dialog);
  dialog.showModal();
@@ -96,8 +96,10 @@ export function openOwnerCustomerLedger({api,projectId,container,person,isCurren
  async function load(){
   host.innerHTML=listSkeleton('جارٍ تحميل سجل الدين');
   try{
-   const ledger=await loadCustomerLedger(api,projectId,person.id);
+   const ledger=offline?cachedLedger:await loadCustomerLedger(api,projectId,person.id);
    if(!current())return;
+   if(!ledger){host.innerHTML='<p class="muted small">افتح سجل الزبون وأنت متصل لتتاح الحركات هنا.</p>';return;}
+   if(!offline)saveLedger?.(ledger);
    renderCustomerLedgerMovements({api,projectId,host,owner:dialog,person,ledger,isCurrent:current,can:{transfer:!!onTransfer,return:!!onReturn},onSaleActions:sale=>{
     const actions=[];
     if(onReturn&&eligibleReturn(sale))actions.push(['إرجاع أصناف المبيعة',()=>{close();onReturn(sale.id,person.id);}]);
@@ -111,7 +113,8 @@ export function openOwnerCustomerLedger({api,projectId,container,person,isCurren
    host.querySelector('button').onclick=load;
   }
  }
- void load();return dialog;
+ void load();
+ return dialog;
 }
 
 function debtAmount(raw,debt){

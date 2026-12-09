@@ -4,7 +4,7 @@ import {INVOICE_DISCOUNT,invoiceAdjustmentDraft} from './owner-invoice-adjustmen
 
 const row=(label,value)=>`<div class="op-row"><span>${escape(label)}</span><b>${escape(money(value,2))}</b></div>`;
 
-export function openOwnerInvoiceAdjustment({context,action,sheet,error,onSubmit}){
+export function openOwnerInvoiceAdjustment({context,action,sheet,error,onSubmit,offline=false}){
  const {purchase,invoice,history,projectId,supplierId}=context;
  const discount=action===INVOICE_DISCOUNT;
  const title=discount?'خصم على فاتورة':'إرجاع أصناف من الفاتورة';
@@ -33,7 +33,7 @@ export function openOwnerInvoiceAdjustment({context,action,sheet,error,onSubmit}
   }).join('');
   const effect=discount?row('قيمة الخصم',draft.debtReduction)+`<p>${escape(draft.values.reason)}</p>`:
    `<h3>الكميات التي ستخرج من المخزون</h3>${selected}`+row('قيمة المرتجع المتوقعة',draft.returnTotal)+row('تخفيض دين المورد',draft.debtReduction)+row('رصيد دائن يضاف لدى المورد',draft.credit);
-  sheet('راجع أثر التعديل',heading+effect+row('المتبقي بعد التعديل',draft.remaining)+row('التغير في حسابات الدفع',0)+
+  sheet('راجع أثر التعديل',(offline?'<p class="muted small">يُحفظ الطلب بانتظار المزامنة وتأكيد الخادم.</p>':'')+heading+effect+row('المتبقي بعد التعديل',draft.remaining)+row('التغير في حسابات الدفع',0)+
    (discount?'<p class="muted small">يسجّل الخصم على دين هذه الفاتورة، وتبقى تكلفة المخزون كما هي.</p>':'<p class="muted small">يُخصم المرتجع من الدين أولًا. يتحقق الخادم من الكميات والتكلفة قبل الحفظ.</p>'),
    [[discount?'تأكيد الخصم':'تأكيد المرتجع',()=>onSubmit(draft.values)],['رجوع لتعديل المدخلات',form]]);
  }

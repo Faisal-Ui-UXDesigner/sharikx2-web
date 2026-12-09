@@ -3,7 +3,7 @@ import {createOwnerAccountManager,transferValues} from './owner-account-manager.
 import {listSkeleton} from './primary-page-ui.js';
 const dialogs=new WeakMap();
 const actionIcon=kind=>`<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${kind==='edit'?'<path d="m16 3 5 5L9 20H4v-5L16 3Zm-2 2 5 5"/>':'<path d="M3 7h17m-4-4 4 4-4 4M21 17H4m4-4-4 4 4 4"/>'}</svg>`;
-export function openOwnerAccountManager({owner,api,project,beforeWrite,onSaved,isCurrent=()=>true,storage,initialView='list'}){
+export function openOwnerAccountManager({owner,api,project,beforeWrite,onSaved,isCurrent=()=>true,storage,initialView='list',accountId=''}){
  if(!owner?.isConnected||!isCurrent())return;
  const previous=dialogs.get(owner);if(previous?.isConnected){previous.focus();return previous;}
  if(storage===undefined){try{storage=window.localStorage;}catch{storage=null;}}
@@ -62,20 +62,21 @@ export function openOwnerAccountManager({owner,api,project,beforeWrite,onSaved,i
   body.querySelector('[data-edit-transfer]').onclick=()=>{if(current()&&!busy)transferForm(values);};
   dialog.querySelector('h2').focus({preventScroll:true});
  }
- async function list(){
+ async function list(editId=''){
   const request=++generation;body.innerHTML=listSkeleton('جارٍ تحديث أرصدة الحسابات');error.textContent='';
   try{accounts=await manager.load();if(!current()||generation!==request)return;
    if(manager.pending()){transferForm();return;}
+   if(typeof editId==='string'&&accounts.some(row=>row.id===editId)){renameForm(editId);return;}
    dialog.querySelector('h2').textContent='حسابات الدفع';
-   body.innerHTML=accounts.map(row=>`<article class="op-card owner-managed-account"><div><b>${escape(row.name)}</b><p class="muted">الرصيد الحالي: <bdi>${escape(money(row.balance,2))}</bdi></p></div><button type="button" class="outline" data-account-rename="${escape(row.id)}" aria-label="تعديل اسم ${escape(row.name)}">${actionIcon('edit')}</button>${api.config?.transfers&&accounts.length>1?`<button type="button" class="outline" data-account-transfer aria-label="تحويل بين الحسابات">${actionIcon('transfer')}</button>`:''}</article>`).join('')||'<p class="muted">لا توجد حسابات متاحة.</p>';
-   body.querySelectorAll('[data-account-rename]').forEach(button=>button.onclick=()=>renameForm(button.dataset.accountRename));body.querySelectorAll('[data-account-transfer]').forEach(button=>button.onclick=()=>{void loadTransfer();});
+   body.innerHTML=accounts.map(row=>`<article class="op-card owner-managed-account"><div><b>${escape(row.name)}</b><p class="muted">الرصيد الحالي: <bdi>${escape(money(row.balance,2))}</bdi></p></div><button type="button" class="outline" data-account-rename="${escape(row.id)}" aria-label="تعديل اسم ${escape(row.name)}">${actionIcon('edit')}</button>${api.config?.transfers&&accounts.length>1?`<button type="button" class="outline" data-account-transfer="${escape(row.id)}" aria-label="تحويل بين الحسابات">${actionIcon('transfer')}</button>`:''}</article>`).join('')||'<p class="muted">لا توجد حسابات متاحة.</p>';
+   body.querySelectorAll('[data-account-rename]').forEach(button=>button.onclick=()=>renameForm(button.dataset.accountRename));body.querySelectorAll('[data-account-transfer]').forEach(button=>button.onclick=()=>{void loadTransfer(button.dataset.accountTransfer);});
   }catch(failure){if(current()&&generation===request){body.innerHTML='<button type="button" class="outline" data-account-retry>إعادة المحاولة</button>';message(failure);body.querySelector('button').onclick=list;}}
  }
- async function loadTransfer(){
+ async function loadTransfer(from=''){
   const request=++generation;body.innerHTML=listSkeleton('جارٍ تحديث الأرصدة');
-  try{accounts=await manager.load();if(current()&&generation===request)transferForm();}
-  catch(failure){if(current()&&generation===request){message(failure);body.innerHTML='<button class="outline" data-account-retry>إعادة المحاولة</button>';body.querySelector('button').onclick=loadTransfer;}}
+  try{accounts=await manager.load();if(current()&&generation===request)transferForm(from?{from,to:accounts.find(row=>row.id!==from)?.id}:{});}
+  catch(failure){if(current()&&generation===request){message(failure);body.innerHTML='<button class="outline" data-account-retry>إعادة المحاولة</button>';body.querySelector('button').onclick=()=>loadTransfer(from);}}
  }
- if(initialView==='transfer'&&api.config?.transfers)void loadTransfer();else void list();
+ if(initialView==='transfer'&&api.config?.transfers)void loadTransfer(accountId);else void list(initialView==='edit'?accountId:'');
  return dialog;
 }

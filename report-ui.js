@@ -37,8 +37,8 @@ function movementMarkup(row,index) {
   return `<button type="button" class="panel report-operation" data-report-operation="${index}"><h3>${escape(row.title)}</h3><p class="muted small"><bdi dir="ltr">${escape(row.at)}</bdi></p><strong class="${row.amount<0?'negative':''}">${money(row.amount)}</strong></button>`;
 }
 
-export async function renderReports({api, project, container, state, isCurrent = () => true, onAccounts, headingActions}) {
-  if(headingActions||Number(project.accounting_version)===2)return renderNativeReports({api,project,container,state,isCurrent,headingActions});
+export async function renderReports({api, project, container, state, isCurrent = () => true, onAccounts, headingActions,pendingCount,onPending}) {
+  if(headingActions||Number(project.accounting_version)===2)return renderNativeReports({api,project,container,state,isCurrent,headingActions,pendingCount,onPending});
   const token=Symbol('report');renderTokens.set(container,token);
   const mounted=()=>container.isConnected&&renderTokens.get(container)===token&&isCurrent();
   let generation = 0;

@@ -1,4 +1,4 @@
-import {verifiedReceiptBlob} from './receipt.js';
+import {prepareReceiptPhoto} from './receipt-photo.js';
 import {createReceiptUpload,receiptUploadTarget,receiptUploadKey} from './receipt-upload.js';
 
 export function receiptUploadAction({mode,storage,existingValue,target,eligible=true}){
@@ -13,7 +13,7 @@ export function openReceiptUpload({api,target,mode,storage,owner=document.body,i
  if(mode!=='owner'||!isCurrent()||!owner?.isConnected||document.querySelector('.receipt-upload-dialog'))return;
  target=receiptUploadTarget(target);
  const dialog=document.createElement('dialog');dialog.className='receipt-upload-dialog';dialog.setAttribute('aria-label','إرفاق صورة للسجل المحفوظ');
- dialog.innerHTML='<h2>إرفاق صورة للسجل المحفوظ</h2><p class="muted">المصروف أو الفاتورة محفوظ أصلًا. هذه الخطوة ترفع الصورة فقط، ولا تسجل عملية مالية جديدة.</p><p class="muted small">JPEG أو PNG أو WebP، بحد أقصى 6 ميجابايت. HEIC وPDF غير مدعومين في المخزن الحالي.</p><div class="actions"><button type="button" data-pick-receipt>اختيار صورة</button><button type="button" data-camera-receipt>التقاط صورة</button></div><input type="file" data-receipt-file accept="image/jpeg,image/png,image/webp" hidden><input type="file" data-receipt-camera accept="image/jpeg,image/png,image/webp" capture="environment" hidden><p data-receipt-file-name></p><div data-receipt-preview></div><p role="status" data-upload-status></p><p role="alert"></p><div class="actions"><button type="button" data-upload-receipt class="primary">رفع الصورة وربطها</button><button type="button" data-verify-receipt hidden>التحقق من المحاولة السابقة</button><button type="button" data-close-upload>إلغاء</button></div>';
+ dialog.innerHTML='<h2>إرفاق صورة للسجل المحفوظ</h2><p class="muted">المصروف أو الفاتورة محفوظ أصلًا. هذه الخطوة ترفع الصورة فقط، ولا تسجل عملية مالية جديدة.</p><p class="muted small">JPEG أو PNG أو WebP، بحد أقصى 6 ميجابايت. تُحوَّل HEIC إلى JPEG إذا أمكن قراءتها في المتصفح.</p><div class="actions"><button type="button" data-pick-receipt>اختيار صورة</button><button type="button" data-camera-receipt>التقاط صورة</button></div><input type="file" data-receipt-file accept="image/*" hidden><input type="file" data-receipt-camera accept="image/*" capture="environment" hidden><p data-receipt-file-name></p><div data-receipt-preview></div><p role="status" data-upload-status></p><p role="alert"></p><div class="actions"><button type="button" data-upload-receipt class="primary">رفع الصورة وربطها</button><button type="button" data-verify-receipt hidden>التحقق من المحاولة السابقة</button><button type="button" data-close-upload>إلغاء</button></div>';
  let ended=false,busy=false,processing=false,file=null,url=null,revision=0,phase='new',operation=null;
  const current=()=>!ended&&dialog.isConnected&&dialog.open&&owner.isConnected&&isCurrent();
  const cleanup=()=>{if(url){URL.revokeObjectURL(url);url=null;}file=null;};
@@ -36,10 +36,10 @@ export function openReceiptUpload({api,target,mode,storage,owner=document.body,i
   if(!selected)return;const token=++revision;processing=true;cleanup();preview.replaceChildren();dialog.querySelector('[data-receipt-file-name]').textContent='';alert.textContent='';lock();
   let candidateUrl=null;
   try{
-   const blob=await verifiedReceiptBlob(selected);if(!current()||token!==revision)return;
+   const blob=await prepareReceiptPhoto(selected);if(!current()||token!==revision)return;
    candidateUrl=URL.createObjectURL(blob);const image=new Image();image.alt='معاينة الصورة المختارة';image.src=candidateUrl;await image.decode();
    if(!current()||token!==revision)return;cleanup();file=blob;url=candidateUrl;candidateUrl=null;preview.replaceChildren(image);dialog.querySelector('[data-receipt-file-name]').textContent=selected.name||'صورة الفاتورة المختارة';
-  }catch{if(current()&&token===revision)alert.textContent='تعذر قراءة الصورة. اختر JPEG أو PNG أو WebP صالحة لا تتجاوز 6 ميجابايت.';}
+  }catch(failure){if(current()&&token===revision)alert.textContent=failure?.message||'تعذر قراءة الصورة.';}
   finally{if(candidateUrl)URL.revokeObjectURL(candidateUrl);if(token===revision){processing=false;if(current())lock();}}
  };
  dialog.querySelectorAll('input[type=file]').forEach(input=>input.onchange=()=>{const selected=input.files?.[0];input.value='';return selectFile(selected);});

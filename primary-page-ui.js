@@ -9,14 +9,14 @@ const pages=[
 export const MAIN_PAGES=Object.freeze(pages.map(Object.freeze));
 
 export function primaryHeading(title,headerClass,actions=''){
- return `<header class="${headerClass} primary-heading"><h1 class="primary-page-title">${escape(title)}</h1><div class="primary-heading-actions" data-heading-actions>${actions}</div></header>`;
+ return `<header class="${headerClass} primary-heading"><h1 class="primary-page-title" tabindex="-1">${escape(title)}</h1><div class="primary-heading-actions" data-heading-actions>${actions}</div></header>`;
 }
 
 export function primaryNavigation({screen,owner=false,viewer=false}){
  const routes=owner?{products:'goods',partners:'profits'}:{};
  return `<nav class="primary-navigation${owner?' op-nav':''}" aria-label="التنقل الرئيسي">${MAIN_PAGES.filter(([id])=>!viewer||id!=='cashier').map(([id,title,symbol])=>{
   const route=routes[id]||id,active=route===screen||owner&&id==='products'&&screen==='inventory';
-  return `<button type="button" ${owner?'data-nav':'data-page'}="${route}" class="${active?(owner?'on':'selected'):''}${id==='cashier'?' cashier-nav':''}" aria-label="${title}" aria-current="${active?'page':'false'}"><span class="nav-icon">${icon(symbol)}</span><span class="nav-label">${title}</span></button>`;
+  return `<button type="button" ${owner?'data-nav':'data-page'}="${route}" class="${active?(owner?'on':'selected'):''}${id==='cashier'?' cashier-nav':''}" aria-label="${title}" aria-current="${active?'page':'false'}"><span class="nav-icon">${icon(symbol)}</span>${id==='cashier'?'':`<span class="nav-label">${title}</span>`}</button>`;
  }).join('')}</nav>`;
 }
 
@@ -28,7 +28,8 @@ export function cashierHeading({project,owner=false,plan=''}){
 }
 
 export function cashierPlan({label,active=false,owner=false,canSubscribe=false}){
- const details=`<button type="button" class="cashier-plan-details${active?' positive':''}" ${owner?'data-plans':'data-plan'} aria-label="اشتراكي، ${escape(label)}، عرض التفاصيل">${commonIcon('info',18)}<span>${escape(label)}</span>${icon('back')}</button>`;
+ const [plan,expiry]=active?String(label).split(' · حتى '):[label];
+ const details=`<button type="button" class="cashier-plan-details${active?' positive':''}" ${owner?'data-plans':'data-plan'} aria-label="اشتراكي، ${escape(label)}، عرض التفاصيل">${commonIcon('info',18)}<span>${escape(plan)}${expiry?`<small class="cashier-plan-expiry">ينتهي في <bdi>${escape(expiry)}</bdi></small>`:''}</span>${icon('back')}</button>`;
  const subscribe=canSubscribe?`<button type="button" class="subscription-cta" ${owner?'data-owner-subscribe':'data-subscribe'}>${subscribeLabel('اشترك الآن')}</button>`:'';
  return `<div class="cashier-plan plan-line">${details}${subscribe}</div>`;
 }

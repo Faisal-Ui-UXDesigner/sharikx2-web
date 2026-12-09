@@ -1,7 +1,7 @@
 import {palestineDate} from './financial.js';
 export function shiftReportDay(day,offset){const date=new Date(day+'T12:00:00Z');date.setUTCDate(date.getUTCDate()+offset);return date.toISOString().slice(0,10);}
 export function nativeReportState(state,now=new Date()){
- if(!state.nativeTabs){const today=palestineDate(now);state.nativeTabs={day:{start:state.start||today,end:state.start||today,type:'الجميع'},range:{start:today.slice(0,8)+'01',end:today,type:'الجميع'}};}
+ if(!state.nativeTabs){const today=palestineDate(now);state.nativeTabs={day:{start:state.start||today,end:state.start||today,type:'الجميع'},range:{start:today,end:today,type:'الجميع'}};}
  return state.nativeTabs[state.range?'range':'day'];
 }
 export function reportPreset(state,preset,now=new Date()){

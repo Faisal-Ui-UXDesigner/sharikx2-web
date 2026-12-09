@@ -25,7 +25,7 @@ export async function loadCustomerLedger(api,projectId,customerId){
  const filter={customer_id:`eq.${customerId}`};
  const optional=async(...args)=>{try{return await api.allRows(...args);}catch{return null;}};
  const [sales,payments,actions,writeoffs]=await Promise.all([
-  api.allRows('sales',projectId,'id,project_id,customer_id,sale_number,total,paid_amount,debt_amount,status,created_at,completed_at,items:sharikx2_sale_items(product_name,quantity,line_total),returns:sharikx2_sale_returns(id,project_id,sale_id,total,created_at)',filter),
+  api.allRows('sales',projectId,'id,project_id,customer_id,sale_number,total,paid_amount,debt_amount,status,created_at,completed_at,items:sharikx2_sale_items(id,product_name,quantity,unit_sale_price,line_total),returns:sharikx2_sale_returns(id,project_id,sale_id,total,created_at,items:sharikx2_sale_return_items(sale_item_id,quantity))',filter),
   api.allRows('customer_payments',projectId,'id,project_id,customer_id,amount,note,created_at,paid_at,account:sharikx2_accounts(name),allocations:sharikx2_customer_payment_allocations(sale_id,amount,sale:sharikx2_sales(id,project_id,customer_id,sale_number))',filter),
   optional('debt_actions',projectId,'id,project_id,kind,from_customer_id,to_customer_id,from_name,to_name,sale_id,amount,reason,created_at',{or:`(from_customer_id.eq.${customerId},to_customer_id.eq.${customerId})`}),
   optional('debt_writeoffs',projectId,'id,project_id,customer_id,sale_id,amount,reason,created_at',filter)

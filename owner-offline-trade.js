@@ -1,13 +1,21 @@
 import {decimalSum} from './decimal-sum.js';
 import {ownerSaleSubtotal,ownerSaleTotal} from './owner-path-money.js';
+import {normalizeDebtSnapshot} from './debt-model.js';
+import {correctionProtocols,correctionIntent,checkCorrectionConflicts,offlineCorrectionParties,PURCHASE_RETURN} from './owner-offline-corrections.js';
+import {INVOICE_DISCOUNT,invoiceAdjustmentMessage,verifyInvoiceAdjustment} from './owner-invoice-adjustment.js';
+import {purchaseAmountExceeds} from './purchase-arithmetic.js';
 import {monthlyPlan} from './monthly-plan.js';
 import {readOwnerJournal,writeOwnerJournal} from './owner-path-storage.js';
 
-const labels={sale:'مبيعة',purchase:'فاتورة شراء',expense:'مصروف'};
+const labels={sale:'مبيعة',purchase:'فاتورة شراء',expense:'مصروف',collect_customer:'تحصيل دفعة من زبون',supplier_payment:'دفعة للمورد',sale_return:'مرتجع مبيعة',debt_action:'شطب أو نقل دين',purchase_return:'مرتجع شراء',supplier_invoice_discount:'خصم فاتورة شراء',supplier_cost_discount:'خصم تكلفة البضاعة'};
 export const offlineTradePendingMessage='زامن العمليات المحفوظة أولاً قبل تسجيل عملية جديدة عبر الخادم.';
 const positive=value=>Number.isFinite(Number(value))&&Number(value)>0;
 const confirmedStock=row=>row.confirmation!=null||row.purchased===true;
 const isCurrentAccount=(row,id)=>row.id===id&&row.active!==false;
+const debtPayment={collect_customer:{kind:'customers',key:'customer_id'},supplier_payment:{kind:'suppliers',key:'supplier_id'}};
+const outgoing=(action,values)=>action==='purchase'?values.payments:action==='supplier_payment'?values.sources:action==='expense'?[values]:[];
+export const offlinePaymentAmount=(action,values)=>action==='supplier_payment'?decimalSum(values.sources.map(source=>source.amount)):values.amount;
+
 
 export const offlineTradeLabel=action=>labels[action];
 export const browserOffline=()=>globalThis.navigator?.onLine===false;
@@ -32,8 +40,8 @@ function quantities(rows,action,field){
 
 function reservedBalances(rows){
  const totals=new Map();
- for(const {action,values} of rows){
-  const payments=action==='purchase'?values.payments:action==='expense'?[values]:[];
+ for(const {action,values,local} of rows){
+  const payments=action==='sale_return'&&positive(local?.reserve)?[{account_id:values.account_id,amount:local.reserve}]:outgoing(action,values);
   for(const {account_id,amount} of payments)totals.set(account_id,decimalSum([totals.get(account_id)||0,amount]));
  }
  return totals;
@@ -41,6 +49,7 @@ function reservedBalances(rows){
 
 function saleProducts(state,rows){
  const reserved=quantities(rows,'sale','quantity');
+ for(const [id,quantity] of quantities(rows,PURCHASE_RETURN,'quantity_pieces'))reserved.set(id,decimalSum([reserved.get(id)||0,quantity]));
  return (state.stock?.products||[]).map(row=>{
   const item=row.product;
   if(!reserved.has(item.id))return row;
@@ -77,14 +86,28 @@ function checkSale(state,rows,values){
  if(idsToCheck.some(id=>!state.money?.accounts?.some(row=>isCurrentAccount(row,id))))throw Error('حساب الدفع غير متاح.');
 }
 
-function checkOutgoing(state,rows,values,action){
+function checkOutgoing(state,rows,values,action,local){
  const accounts=paymentAccounts(state,rows);
- const payments=action==='purchase'?values.payments:[values];
+ const payments=action==='sale_return'&&positive(local?.reserve)?[{account_id:values.account_id,amount:local.reserve}]:outgoing(action,values),seen=new Set();
  for(const payment of payments){
+  if(seen.has(payment.account_id))throw Error('راجع حسابات الدفع. الحساب مكرر.');
+  seen.add(payment.account_id);
   const account=accounts.find(row=>isCurrentAccount(row,payment.account_id));
   const balance=account?.balance??(account?decimalSum([account.opening_balance,account.movement_net]):0);
   if(!account||!positive(payment.amount)||Number(payment.amount)>Number(balance))throw Error('المبلغ أكبر من الرصيد المتاح بعد العمليات المعلّقة.');
  }
+}
+
+function checkDebtPayment(state,rows,values,action,snapshot){
+ const {key,kind}=debtPayment[action],id=values[key];
+ const contact=normalizeDebtSnapshot(snapshot,kind).rows.find(row=>row.id===id&&row.active!==false);
+ if(!contact)throw Error('افتح حساب هذا الشخص وأنت متصل لتحديث بياناته قبل تسجيل الدفعة.');
+ if(rows.some(row=>row.action===action&&row.values[key]===id))throw Error('في دفعة محفوظة لهذا الشخص. زامنها قبل تسجيل دفعة ثانية.');
+ const amount=offlinePaymentAmount(action,values);
+ if(!positive(amount)||contact.calculated_debt<=.009||purchaseAmountExceeds(amount,contact.calculated_debt))
+  throw Error('راجع مبلغ الدفعة. لازم يكون أكبر من صفر ولا يتجاوز الدين المؤكد.');
+ if(action==='collect_customer'&&!state.money?.accounts?.some(row=>isCurrentAccount(row,values.account_id)))
+  throw Error('حساب الاستلام غير متاح.');
 }
 
 function anchorOf(state,actor){
@@ -93,10 +116,16 @@ function anchorOf(state,actor){
 
 export function offlineTradeError(error){
  const raw=String(error?.message||error);
+ if(/AMOUNT_EXCEEDS_(SUPPLIER_|CUSTOMER_)?DEBT|NO_OUTSTANDING_(SUPPLIER_|CUSTOMER_)?DEBT/.test(raw))
+  return 'الدين المتبقي أقل من الدفعة أو مسدّد. راجع كشف الحساب قبل إعادة المحاولة.';
+ if(/INVALID_SUPPLIER|INVALID_CUSTOMER|INVALID_PAYMENT_ACCOUNT|INVALID_PAYMENT_SOURCE/.test(raw))
+  return 'الزبون أو المورد أو حساب الدفع غير متاح. راجع بيانات الدفعة المحفوظة.';
+ if(/OFFLINE_SUPPLIER_DISCOUNT_(CHANGED|CHECKPOINT)/.test(raw))
+  return 'تغيّر دين المورد أو تكلفة الأصناف. خصم التكلفة محفوظ للمراجعة ولم يُعتمد.';
  if(/OFFLINE_CONTEXT_CHANGED|REQUEST_CHANGED/.test(raw))return 'تغيّرت بيانات المحل أثناء الانقطاع. العمليات محفوظة محليًا وتحتاج مراجعة قبل المزامنة.';
  if(/DEVICE_CONTROL_CHANGED|DEVICE_NOT_ACTIVE|DEVICE_CONTROL_REQUIRED|OWNER_REQUIRED/.test(raw))return 'تغيّر التحكم بالمحل أو حساب المالك. العمليات ما زالت محفوظة على هذا المتصفح.';
  if(/INSUFFICIENT|FREE_MONTHLY_SALE_LIMIT/.test(raw))return 'رفض الخادم المزامنة بسبب الرصيد أو المخزون أو حد المبيعات. العمليات ما زالت محفوظة للمراجعة.';
- return 'تعذّرت المزامنة. العمليات محفوظة على هذا المتصفح ويمكن إعادة المحاولة.';
+ return invoiceAdjustmentMessage(error)||'تعذّرت المزامنة. العمليات محفوظة على هذا المتصفح ويمكن إعادة المحاولة.';
 }
 
 export function createOwnerOfflineTrade({api,project,device,storage=globalThis.localStorage}){
@@ -112,12 +141,64 @@ export function createOwnerOfflineTrade({api,project,device,storage=globalThis.l
   return !!batch&&batch.device===device&&batch.payload.actor_id===ownerSessionActor(api);
  }
 
+ function review(){
+  const batch=read().offline_trade;
+  return scoped(batch)?batch.review||'':'';
+ }
+
  function rows(){
   const batch=read().offline_trade;
   return scoped(batch)?batch.payload.sales:[];
  }
 
- function enqueue(state,action,values,drafts={}){
+ function cacheDebts(state,snapshot){
+  const actor=ownerSessionActor(api);
+  if(!actor||state?.project_id!==project||state.offline_actor_id!==actor||state.opening_locked!==true||Number(state.offline_operations_bridge)!==1)return;
+  const saved=read();
+  const summary={};
+  for(const kind of ['customers','suppliers']){
+   const model=normalizeDebtSnapshot(snapshot,kind);
+   summary[kind]=model.rows.map(row=>({
+    id:row.id,name:row.name,phone:row.phone,active:row.active,created_at:row.created_at,
+    calculated_debt:row.calculated_debt,available_supplier_credit:row.available_supplier_credit
+   }));
+   summary[kind==='customers'?'customer_debt':'supplier_debt']=model.total;
+  }
+  saved.offline_debts={device,anchor:anchorOf(state,actor),snapshot:summary};
+  write(saved);
+ }
+
+ function cachedDebts(){
+  const entry=read().offline_debts,actor=ownerSessionActor(api);
+  return actor&&entry?.device===device&&entry.anchor.actor_id===actor?entry.snapshot:null;
+ }
+
+ function pendingDebt(kind,id){
+  return rows().filter(row=>{
+   const payment=debtPayment[row.action];
+   if(payment)return payment.kind===kind&&row.values[payment.key]===id;
+   if(!correctionProtocols[row.action])return false;
+   const supplier=!!row.values.supplier_id;
+   return kind===(supplier?'suppliers':'customers')&&offlineCorrectionParties(row.action,{...row.values,...row.local}).includes(id);
+  });
+ }
+
+ function cacheDetail(state,kind,id,data){
+  const actor=ownerSessionActor(api);
+  if(!actor||state?.project_id!==project||state.offline_actor_id!==actor||Number(state.offline_operations_bridge)!==1||!data)return;
+  const saved=read(),anchor=anchorOf(state,actor);
+  const list=(saved.offline_details||[]).filter(row=>row.device===device&&row.anchor.actor_id===actor&&(row.kind!==kind||row.id!==id));
+  saved.offline_details=[...list.slice(-11),{device,anchor,kind,id,data}];
+  write(saved);
+ }
+ function details(state,kind,{allowStale=false}={}){
+  const actor=ownerSessionActor(api);
+  if(!actor||!state)return [];
+  const anchor=anchorOf(state,actor);
+  return (read().offline_details||[]).filter(row=>row.kind===kind&&row.device===device&&row.anchor.actor_id===actor&&row.anchor.generation===anchor.generation&&(allowStale||Object.entries(anchor).every(([key,value])=>row.anchor[key]===value)));
+ }
+
+ function enqueue(state,action,values,drafts={},basis){
   return exclusive(()=>{
    const saved=read(),actor=ownerSessionActor(api);
    const stock=readOwnerJournal(storage,`opening-stock-v2:${project}`);
@@ -138,10 +219,30 @@ export function createOwnerOfflineTrade({api,project,device,storage=globalThis.l
    if(action==='purchase'&&!saved['draft:purchase']?.items?.length)
     throw Error('تغيّرت مسودة فاتورة الشراء. افتح الفاتورة وراجعها.');
    const entries=batch.payload.sales;
+   const protocol=correctionProtocols[action];
+   if(protocol&&Number(state[protocol.capability])!==1)throw Error('هذه الحركة تحتاج اتصالًا بالخادم.');
+   if(entries.length&&(action===INVOICE_DISCOUNT||entries.some(row=>row.action===INVOICE_DISCOUNT)))
+    throw Error('زامن العمليات المحفوظة قبل إضافة خصم الفاتورة؛ يُرسل الخصم وحده.');
+   let local;
+   if(protocol){
+    const cached=saved.offline_debts;
+    const debts=cached?.device===device&&Object.entries(anchor).every(([key,value])=>cached.anchor[key]===value)?cached.snapshot:null;
+    const intent=correctionIntent(action,values,{state,basis,products:saleProducts(state,entries),accounts:paymentAccounts(state,entries),debts});
+    values=intent.wire;local=intent.local;
+   }
+   checkCorrectionConflicts(action,{...values,...local},entries);
    if(entries.length>=100)throw Error('وصلت الحد الأقصى للعمليات المحفوظة. زامنها أولاً.');
+   if(debtPayment[action]){
+    const capability=action==='collect_customer'?'collection_bridge':'supplier_payment_bridge';
+    const cached=saved.offline_debts;
+    if(Number(state[capability])!==1||!cached||cached.device!==device||
+       Object.entries(anchor).some(([name,value])=>value!==cached.anchor[name]))
+     throw Error('اتصل بالإنترنت وافتح حساب الزبون أو المورد لتحديث الدين قبل حفظ الدفعة.');
+    checkDebtPayment(state,entries,values,action,cached.snapshot);
+   }
    if(action==='sale')checkSale(state,entries,values);
-   else checkOutgoing(state,entries,values,action);
-   entries.push({request_id:crypto.randomUUID(),action,values:structuredClone(values),recorded_at:new Date().toISOString()});
+   else checkOutgoing(state,entries,values,action,local);
+   entries.push({request_id:crypto.randomUUID(),action,values:structuredClone(values),...local&&{local},recorded_at:new Date().toISOString()});
    saved.offline_trade=batch;
    for(const [name,draft] of Object.entries(drafts))saved[`draft:${name}`]=draft;
    write(saved);
@@ -157,16 +258,32 @@ export function createOwnerOfflineTrade({api,project,device,storage=globalThis.l
    const {payload}=batch;
    if(!batch.sealed){
     batch.sealed=true;
-    batch.action=payload.sales.some(row=>row.action==='expense')?'offline_operations_v2':'offline_operations';
+    const version=Math.max(1,...payload.sales.map(row=>correctionProtocols[row.action]?.version??(row.action==='expense'?2:1)));
+    batch.action=version===1?'offline_operations':`offline_operations_v${version}`;
     write(saved);
    }
-   const receipt=await api.rpc('sharikx2_owner_path_v1',{p_project:project,p_device:device,p_action:batch.action,p_payload:payload});
+   let receipt;
+   try{
+    receipt=await api.rpc('sharikx2_owner_path_v1',{p_project:project,p_device:device,p_action:batch.action,p_payload:{...payload,sales:payload.sales.map(({local,...row})=>row)}});
+   }catch(error){
+    if(error?.status===400&&payload.sales.some(row=>debtPayment[row.action]||correctionProtocols[row.action])){
+     const latest=read();
+     if(latest.offline_trade?.payload.request_id===payload.request_id){
+      latest.offline_trade.review=offlineTradeError(error);
+      write(latest);
+     }
+    }
+    throw error;
+   }
    if(receipt?.project_id!==project||Number(receipt.accounting_version)!==2||receipt.request_id!==payload.request_id||
       receipt.action!==batch.action||receipt.status!=='confirmed'||receipt.revision==null||
       receipt.receipts?.length!==payload.sales.length||!payload.sales.every((row,index)=>{
        const posted=receipt.receipts[index];
-       return posted?.project_id===project&&posted.request_id===row.request_id&&posted.action===row.action&&posted.status==='confirmed';
+       return posted?.project_id===project&&posted.request_id===row.request_id&&posted.action===row.action&&posted.status==='confirmed'&&
+      (row.action!==PURCHASE_RETURN||(Number(posted.return_total)===row.local.amount&&Number(posted.debt_reduction)===row.local.amount&&
+       Number(posted.credit_added)===0&&Number(posted.discount_reversal)===0));
       }))throw Error('INVALID_OWNER_RECEIPT');
+   if(payload.sales[0].action===INVOICE_DISCOUNT)verifyInvoiceAdjustment({action:INVOICE_DISCOUNT,payload:{values:payload.sales[0].values}},receipt.receipts[0]);
    const fresh=await refresh();
    if(fresh.project_id!==project||fresh.revision==null||Number(fresh.revision)<Number(receipt.revision))throw Error('OFFLINE_CACHE_REQUIRED');
    const latest=read();
@@ -179,8 +296,9 @@ export function createOwnerOfflineTrade({api,project,device,storage=globalThis.l
   return sending;
  }
 
- return {rows,enqueue,sync,hasPending:()=>!!read().offline_trade,
+ return {rows,review,enqueue,sync,cacheDebts,cachedDebts,pendingDebt,cacheDetail,details,hasPending:()=>!!read().offline_trade,
   products:state=>saleProducts(state,rows()),
   accounts:state=>paymentAccounts(state,rows()),
-  pendingPurchases:()=>quantities(rows(),'purchase','quantity_pieces')};
+  pendingPurchases:()=>quantities(rows(),'purchase','quantity_pieces'),
+  pendingPurchaseReturns:()=>quantities(rows(),PURCHASE_RETURN,'quantity_pieces')};
 }

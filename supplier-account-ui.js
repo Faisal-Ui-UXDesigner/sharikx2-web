@@ -17,7 +17,7 @@ import {openOwnerOperationDetails} from './owner-operation-details-ui.js';
 import {mountReceiptAction} from './receipt-ui.js';
 import {openReceiptUpload,receiptUploadAction} from './receipt-upload-ui.js';
 
-export async function openSupplierAccount({api,container,projectId,person,mode,storage,mutationPolicy='legacy',isCurrent=()=>true,onSaved,onCollect,onInvoiceAdjust}){
+export async function openSupplierAccount({api,container,projectId,person,mode,storage,mutationPolicy='legacy',isCurrent=()=>true,onSaved,onCollect,onInvoiceAdjust,offline=false,pendingMarkup='',cachedHistory,saveHistory,canInvoiceAdjust,onCostDiscount}){
  if(!isCurrent()||!container?.isConnected)return;
  if(!person?.id||!projectId||person.project_id!==undefined&&person.project_id!==projectId)throw new Error('بيانات المورد غير صالحة');
  if(container.querySelector('.supplier-account-page'))return;
@@ -36,14 +36,29 @@ export async function openSupplierAccount({api,container,projectId,person,mode,s
   try{child=open(()=>{if(current()){lock(false);close();onSaved?.();}});if(!child)lock(false);}
   catch(error){lock(false);let alert=dialog.querySelector('[data-child-error]');if(!alert){alert=document.createElement('p');alert.dataset.childError='';alert.setAttribute('role','alert');dialog.querySelector('.details').prepend(alert);}alert.textContent=error.message;}
  };
+ function appendOwnerCollect(host,person){
+  if(person.active===false||person.calculated_debt<=.009)return;
+  const button=document.createElement('button');
+  button.type='button';button.className='primary';button.dataset.detailsCollect='';
+  button.textContent=onCollect?'تسديد دفعة':'السداد غير متاح حاليًا';button.disabled=!onCollect;
+  button.onclick=()=>{if(current()&&!busy&&onCollect){close();onCollect(person);}};
+  host.prepend(button);
+ }
+ if(offline&&!cachedHistory){
+  const identity={...captured,debt:captured.calculated_debt,credit:captured.available_supplier_credit||0};
+  dialog.querySelector('.details').innerHTML=supplierAccountMarkup({identity,rows:[],stored:true},{precise:true,offline:true,pendingMarkup});
+  appendOwnerCollect(dialog.querySelector('[data-supplier-actions]'),captured);
+  return dialog;
+ }
  try{
-  const history=await api.supplierHistory(projectId,captured.id);
+  const history=offline?cachedHistory:await api.supplierHistory(projectId,captured.id);
   if(!current())return dialog;
   const view=supplierHistoryView(history,projectId,captured.id);
+  if(!offline)saveHistory?.(captured.id,history);
   const fresh=Object.freeze({...captured,...history.supplier,calculated_debt:view.identity.debt,available_supplier_credit:view.identity.credit});
   const contact=dialog.querySelector('[data-supplier-call]');contact.replaceChildren();appendContactAction(contact,{phone:fresh.phone,isCurrent:current});
-  dialog.querySelector('.details').innerHTML=supplierAccountMarkup(view,{precise:mutationPolicy==='owner-path'});loaded=true;
-  view.rows.forEach((row,index)=>mountReceiptAction(dialog.querySelector(`[data-supplier-receipt="${index}"]`),{api,projectId,kind:row.kind,path:row.receiptPath,container:dialog,isCurrent:current}));
+  dialog.querySelector('.details').innerHTML=supplierAccountMarkup(view,{precise:mutationPolicy==='owner-path',pendingMarkup});loaded=true;
+  if(!offline)view.rows.forEach((row,index)=>mountReceiptAction(dialog.querySelector(`[data-supplier-receipt="${index}"]`),{api,projectId,kind:row.kind,path:row.receiptPath,container:dialog,isCurrent:current}));
   view.rows.forEach((row,index)=>{
    if(mutationPolicy!=='legacy')return;
    const record=({purchase:history.purchases,payment:history.payments,old_debt:history.old_debts})[row.kind][Number(row.key.split(':')[1])];
@@ -53,16 +68,16 @@ export async function openSupplierAccount({api,container,projectId,person,mode,s
    button.onclick=()=>launch(saved=>openReceiptUpload({api,target,mode,storage,owner:dialog,isCurrent:current,onLinked:saved}));
   });
   const purchaseIds=new Set(history.purchases.map(record=>record.id));
-  const openInvoice=id=>{if(purchaseIds.has(id))launch(()=>openOwnerOperationDetails({api,owner:dialog,projectId,kind:'purchases',id,isCurrent:current}));};
+  const openInvoice=id=>{if(!offline&&purchaseIds.has(id))launch(()=>openOwnerOperationDetails({api,owner:dialog,projectId,kind:'purchases',id,isCurrent:current}));};
   for(const button of dialog.querySelectorAll('[data-linked-invoice]'))button.onclick=()=>openInvoice(button.dataset.linkedInvoice);
   view.rows.forEach((row,index)=>{
    if(row.kind!=='purchase')return;
    const record=history.purchases[Number(row.key.split(':')[1])];
    const host=dialog.querySelector(`[data-supplier-original="${index}"]`);
    const button=document.createElement('button');button.type='button';button.className='outline';button.textContent='عرض الفاتورة';button.dataset.supplierInvoice='';
-   button.onclick=()=>openInvoice(record.id);host.append(button);
+   button.onclick=()=>openInvoice(record.id);if(!offline)host.append(button);
   });
-  mountSupplierRefundHistory({api,container:dialog.querySelector('[data-supplier-refund-history]'),projectId,supplierId:captured.id,isCurrent:current});
+  if(!offline)mountSupplierRefundHistory({api,container:dialog.querySelector('[data-supplier-refund-history]'),projectId,supplierId:captured.id,isCurrent:current});
   dialog.querySelectorAll('[data-invoice-details]').forEach(button=>{button.onclick=()=>launch(()=>openSupplierInvoiceDetails({invoice:view.rows[Number(button.dataset.invoiceDetails)].invoice,container:dialog,precise:mutationPolicy==='owner-path',isCurrent:current}));});
   if(mode==='owner'&&mutationPolicy==='owner-path'){
    const host=dialog.querySelector('[data-supplier-actions]');
@@ -77,17 +92,22 @@ export async function openSupplierAccount({api,container,projectId,person,mode,s
      if(row.invoice.discounts.length){
       const note=document.createElement('p');note.className='muted small';note.textContent='الإرجاع يحتاج تسوية الخصم المرتبط بهذه الفاتورة.';card.append(note);
      }
+     const context={history,invoice:row.invoice,purchase,projectId,supplierId:fresh.id};
      for(const [action,label] of actions){
+      if(!purchase||canInvoiceAdjust&&!canInvoiceAdjust(context,action))continue;
       const button=document.createElement('button');button.type='button';button.className='outline';button.dataset.invoiceAdjustment=action;button.textContent=label;card.append(button);
-      button.onclick=()=>{if(!busy&&current()){close();onInvoiceAdjust({history,invoice:row.invoice,purchase,projectId,supplierId:fresh.id},action);}};
+      button.onclick=()=>{if(!busy&&current()){close();onInvoiceAdjust(context,action);}};
      }
     });
    }else{
     host.innerHTML='<p class="muted small">خصم الفاتورة ومرتجع الشراء غير متاحين لهذا المحل حاليًا.</p>';
    }
-   if(view.identity.active&&view.identity.debt>.009){
-    const collect=document.createElement('button');collect.type='button';collect.className='primary';collect.dataset.detailsCollect='';collect.textContent=onCollect?'تسديد دفعة':'السداد غير متاح حاليًا';collect.disabled=!onCollect;host.prepend(collect);
-    collect.onclick=()=>{if(current()&&!busy&&onCollect){close();onCollect(fresh);}};
+   if(view.identity.active)appendOwnerCollect(host,fresh);
+   if(onCostDiscount&&view.identity.active&&view.identity.debt>.009){
+    const cost=document.createElement('button');
+    cost.type='button';cost.className='outline';cost.textContent='خصم تكلفة البضاعة';
+    cost.onclick=()=>{if(!busy&&current()){close();onCostDiscount({history,debt:view.identity.debt});}};
+    host.append(cost);
    }
   }
   if(mode==='owner'&&mutationPolicy==='legacy'){
@@ -122,7 +142,7 @@ export async function openSupplierAccount({api,container,projectId,person,mode,s
    }
   }
  }catch(error){
-  if(current()&&!loaded){const details=dialog.querySelector('.details');details.innerHTML='<p role="alert"></p><button type="button" data-retry-details>إعادة المحاولة</button>';details.querySelector('[role=alert]').textContent=error.message;details.querySelector('button').onclick=()=>{if(current()){close();openSupplierAccount({api,container,projectId,person:captured,mode,storage,mutationPolicy,isCurrent,onSaved,onCollect,onInvoiceAdjust});}};}
+  if(current()&&!loaded){const details=dialog.querySelector('.details');details.innerHTML='<p role="alert"></p><button type="button" data-retry-details>إعادة المحاولة</button>';details.querySelector('[role=alert]').textContent=error.message;details.querySelector('button').onclick=()=>{if(current()){close();openSupplierAccount({api,container,projectId,person:captured,mode,storage,mutationPolicy,isCurrent,onSaved,onCollect,onInvoiceAdjust,pendingMarkup,offline,cachedHistory,saveHistory,canInvoiceAdjust,onCostDiscount});}};}
  }
  return dialog;
 }

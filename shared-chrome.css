@@ -71,30 +71,38 @@
 .native-loading.is-paused .native-loading-box,.native-loading.is-paused .native-loading-shine,.native-loading.is-paused .native-loading-bars i{animation-play-state:paused}
 
 /* The main screens share Android's 16dp content inset and 70dp navigation. */
-.primary-workspace{max-width:560px}
+.primary-workspace{--primary-header-height:64px;max-width:560px}
 .primary-workspace>.op-body{padding:12px 16px calc(108px + env(safe-area-inset-bottom))}
-.primary-workspace>.op-head{min-height:calc(60px + env(safe-area-inset-top));padding-inline:16px}
+.primary-workspace>.op-head{min-height:calc(var(--primary-header-height) + env(safe-area-inset-top));padding-inline:max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-left));background:var(--bg)}
+.primary-workspace .inventory-sticky-controls{top:calc(var(--primary-header-height) + env(safe-area-inset-top))}
+.primary-workspace:is([data-screen=inventory],[data-screen=reports])>.op-body{padding-block-start:8px}
 .primary-workspace>.cashier-heading{margin-block-end:0}
 .primary-workspace .primary-heading-actions .op-icon,.primary-heading-actions button{width:42px;min-width:42px;min-height:42px;height:42px;border-radius:12px}
 .cashier-heading .header-tools{display:flex;gap:8px;padding:0}
 .cashier-heading .header-tools .op-icon{position:relative;display:grid;place-items:center;width:44px;height:44px;min-width:44px;min-height:44px;padding:9px;border-radius:14px;border:1px solid var(--border);background:var(--panel)}
 .cashier-heading .header-tools svg{width:24px;height:24px}
 .cashier-heading :is(.op-id,.project-heading){min-width:0;flex:1}
-.cashier-heading :is(.op-id,.project-heading) h1{margin:0;font-size:23px;font-weight:700;line-height:1.4;overflow-wrap:anywhere}
+.cashier-heading :is(.op-id,.project-heading) h1{margin:0;font-size:20px;font-weight:700;line-height:1.4;overflow-wrap:anywhere}
 .cashier-heading :is(.op-id,.project-heading) small{display:block;margin-top:3px;font-size:12px;color:var(--muted)}
 .cashier-plan{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;margin:0}
 .cashier-plan-details{min-width:0;min-height:48px;display:flex;align-items:center;gap:8px;padding:8px 12px;border-radius:14px;text-align:start;font-size:12px;font-weight:700}
 .cashier-plan-details span{flex:1;min-width:0}
 .cashier-plan-details svg{width:18px;height:18px;flex:none}
 .cashier-plan-details svg:last-child{width:16px;height:16px;transform:rotate(180deg);color:var(--muted)}
-.cashier-plan .subscription-cta{min-height:48px;padding-inline:12px}
-.cashier-actions{gap:10px}
+.cashier-plan .subscription-cta{align-self:center;min-height:44px;padding-inline:10px;font-size:12px}
+.cashier-plan-expiry{display:block;font-size:inherit}
+.cashier-actions{gap:6px;margin-block-start:6px}
+.cashier-actions .op-tiles{gap:10px}
 .cashier-actions .op-hero{min-height:74px;padding:14px 18px}
 .cashier-actions .op-hero small{font-size:12px;line-height:1.6}
-.cashier-actions .op-tiles button{min-height:62px;border-radius:18px;padding:10px 12px;gap:8px}
+.cashier-actions .op-tiles button{min-height:64px;border-radius:20px;padding:12px;gap:10px}
 .cashier-actions .op-tiles i{flex:none;width:34px;height:34px;display:grid;place-items:center;border-radius:10px;background:var(--field)}
 .cashier-actions .op-tiles svg{width:23px;height:23px}
-.primary-workspace [data-go=review].ghost{text-decoration:none}
+.primary-workspace [data-go=review].ghost{min-height:48px;text-decoration:none}
+.primary-workspace .cashier-history-title{margin-block:12px 2px}
+.cashier-held-button{display:flex;align-items:center;justify-content:center;gap:8px}
+.cashier-held-button svg{width:20px;height:20px}
+.primary-workspace>.primary-navigation.op-nav{bottom:calc(14px + env(safe-area-inset-bottom));min-height:70px}
 .primary-navigation>button .nav-icon{display:grid;place-items:center;flex-shrink:0;width:22px;height:22px}
 .primary-navigation>button .nav-icon svg{width:22px;height:22px}
 .primary-navigation.op-nav>button[data-nav=cashier] .nav-icon{position:static;width:24px;height:24px;overflow:visible;clip-path:none}
@@ -104,11 +112,17 @@
 .primary-navigation.op-nav>button:not(.cashier-nav){border-radius:18px}
 .primary-navigation.op-nav>button:not(.cashier-nav).on{background:var(--field)}
 .owner-history-search{margin-block:0 10px}
+:is([data-owner-records],[data-owner-pending-history]){display:grid;gap:8px}
+[data-owner-pending-history]:not(:empty){margin-block-end:8px}
+[data-owner-pending-history] .offline-trade-operation{margin:0}
+[data-owner-history-more]:not([hidden]){width:100%;margin-block-start:8px}
 .owner-history-search input{min-height:54px;margin:0;padding-inline:46px 12px}
-.owner-operation-card{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:8px 12px}
+.owner-operation-card{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px 12px;min-height:76px;padding:10px 12px}
 .owner-operation-info,.owner-operation-amount{display:grid;gap:2px}
 .owner-operation-info{min-width:0}
-.owner-operation-amount{justify-items:end}
+.owner-operation-amount{justify-items:end;min-width:min(96px,25vw);gap:4px}
+.owner-operation-amount strong{font-variant-numeric:tabular-nums}
+.owner-operation-amount .op-pill{min-height:34px;min-width:min(92px,24vw);display:grid;place-items:center;text-align:center}
 .owner-operation-amount .positive{color:var(--green)}
 
 .owner-account-section,.owner-partner-cards,.owner-partner-terms{display:grid;gap:10px;min-width:0}
@@ -117,7 +131,19 @@
 .owner-value .account-formula button{width:auto;min-height:44px;white-space:nowrap;padding:6px 12px;border-radius:12px;background:var(--field);font-size:12px}
 .account-formula>span{color:var(--muted)}
 .owner-accounts .owner-account-section h2{margin:0}
-.owner-accounts [data-owner-manage-accounts]{display:grid;place-items:center;width:44px;min-height:44px;padding:0;border-radius:12px}
+.owner-liquidity-list,.owner-liquidity-footer{display:grid;gap:8px}
+.owner-liquidity-entry{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;border-radius:14px;background:var(--field);padding-inline:12px 6px}
+.owner-accounts .owner-liquidity-list .owner-liquidity-row{display:grid;gap:2px;align-content:center;justify-content:start;min-height:60px;padding:8px 0;border:0}
+.owner-liquidity-entry [data-account-statement] b,.owner-liquidity-entry [data-account-statement] span{overflow-wrap:anywhere}
+.owner-liquidity-entry .owner-liquidity-actions{gap:4px}
+.owner-liquidity-entry .owner-liquidity-actions button{min-height:44px;width:44px;border-radius:10px;background:var(--panel)}
+.owner-liquidity-actions:empty{display:none}
+.owner-liquidity-footer{grid-template-columns:repeat(auto-fit,minmax(min(130px,100%),1fr));margin-block-start:6px}
+.owner-liquidity-footer button{min-height:44px;padding:6px 12px}
+.partner-statement-heading .primary-page-title{flex:1;min-width:0;font-size:20px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.partner-statement-heading .partner-movement-shortcut{display:flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding-inline:9px;font-size:12px;white-space:nowrap}
+.partner-movement-shortcut svg,.partner-statement-heading .op-icon svg{width:20px;height:20px}
+.partner-statement-heading [data-partner-more]{min-width:40px}
 .owner-partner-note{padding:12px;border-radius:14px;background:var(--panel);border:1px solid var(--border)}
 .owner-partner-cards .owner-partner-card,.owner-partner-terms>.op-card{margin:0}
 .owner-partner-card .partner-card-actions button{width:100%;margin-block-start:8px}
@@ -133,7 +159,17 @@
 
 .native-report-page{display:grid;gap:12px;min-width:0}
 .native-report-page .report-tabs{margin:0}
-.native-report-page .report-tabs button{display:flex;align-items:center;justify-content:center;gap:8px;min-height:46px;border-radius:12px}
+.native-report-page .report-tabs button{display:flex;align-items:center;justify-content:center;gap:8px;min-height:46px;border-radius:24px;border:1px solid var(--border);background:var(--panel);color:var(--text)}
+.native-report-page .report-tabs button[aria-pressed=true]{border-color:var(--primary);background:var(--field);color:var(--text)}
+.native-report-page .report-presets .op-chip{min-height:42px;border-radius:24px}
+.native-report-page .report-presets .op-chip[aria-pressed=true]{border:1px solid var(--primary);background:var(--field);color:var(--text)}
+.native-report-date>span:empty{display:none}
+.native-report-date>svg{order:-1}
+.report-pending{display:grid;gap:8px;margin:0}
+.report-pending button{min-height:46px}
+.report-export{flex-wrap:wrap;margin-block:8px}
+.report-export button{min-height:44px}
+.report-export [data-export-status]:empty{display:none}
 .native-report-page .report-date-panel{margin:0;padding:16px}
 .native-report-page .report-date-panel h3{margin:0 0 10px}
 .native-report-page .report-presets{display:flex;gap:8px;overflow:auto;padding:2px;margin:0 0 12px}
@@ -178,6 +214,8 @@
 .inventory-current-page .inventory-summary-info{width:25px}
 .inventory-current-page .inventory-summary-info svg{width:22px;height:22px}
 .inventory-current-page .inventory-sticky-controls{padding-block:4px 0}
+.inventory-current-page .inventory-read-status{margin-block:0 10px}
+.inventory-current-page .inventory-results-title{margin-block:18px 12px}
 .inventory-current-page .inventory-search-wrap input{min-height:55px;background:var(--field);border-radius:15px}
 .inventory-current-page .inventory-category-bar{margin:22px 0 0;padding:0 1px 4px;gap:8px}
 .inventory-current-page .inventory-category-bar button{min-height:38px;padding:5px 16px}
