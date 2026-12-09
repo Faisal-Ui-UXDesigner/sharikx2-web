@@ -25,6 +25,7 @@ export function bindProjectPhone(form,{region=projectPhoneRegion}={}){
   status.textContent=country?(source==='ip'?'تم تحديد البلد حسب IP. يمكنك تغييره عند الحاجة.':'أدخل رقم الجوال المحلي للبلد المختار.'):'تعذّر تحديد البلد تلقائيًا؛ اختر بلد رقم الجوال للمتابعة.';
   if(country==='PS')status.textContent+=' رقم الجوال في فلسطين 10 أرقام فقط.';
   validate();
+  form.dispatchEvent(new Event('project-phone-ready'));
  };
  select.onchange=()=>{if(select.value){region.choose(select.value);refresh();}};
  input.addEventListener('input',validate);

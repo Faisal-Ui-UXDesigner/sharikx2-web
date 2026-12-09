@@ -76,3 +76,36 @@ test('archive enforces confirmed stock and preserves the latest pending metadata
  assert.equal(empty.quantity_pieces,0);
  assert.equal(empty.active,undefined);
 });
+test('a purchase can follow offline creation in the same batch without confirming stock or replaying the invoice',async()=>{
+ const {state,storage,trade,calls,fresh}=setup();
+ state.stock.products[0].source_token='confirmed-source';
+ state.operating_suppliers=[{id:'supplier'}];
+ state.money={accounts:[{id:'cash',balance:'7'}]};
+ const purchaseDraft={version:2,items:[],entry:{product_id:draft.id}};
+ await trade.enqueue(state,'product_create',draft,{purchase:purchaseDraft});
+ const journal=()=>JSON.parse(storage.getItem('owner-path-v2:project'));
+ assert.deepEqual(journal()['draft:purchase'],purchaseDraft);
+ const rows=trade.purchaseProducts(state);
+ assert.equal(rows.find(row=>row.product.id===draft.id).product.quantity_pieces,0);
+ assert.ok(!trade.products(state).some(row=>row.product.id===draft.id));
+ const items=[
+  {product_id:draft.id,quantity_pieces:'2',unit_cost:'4',source_token:`local-pending:${draft.id}`},
+  {product_id:product.id,quantity_pieces:'1',unit_cost:'4',source_token:'confirmed-source'}
+ ];
+ const invoice={items,payments:[{account_id:'cash',amount:'5'}],supplier_id:'supplier'};
+ storage.setItem('owner-path-v2:project',JSON.stringify({...journal(),'draft:purchase':{...purchaseDraft,items}}));
+ await assert.rejects(trade.enqueue(state,'purchase',{...invoice,supplier_id:''}),/اختر المورد لتسجيل الباقي/);
+ await assert.rejects(trade.enqueue(state,'purchase',{...invoice,payments:[{account_id:'cash',amount:'8'}]}),/أكبر من الرصيد/);
+ await trade.enqueue(state,'purchase',invoice,{purchase:{}});
+ assert.equal(trade.pendingPurchases().get(draft.id),2);
+ assert.equal(trade.purchaseProducts(state).find(row=>row.product.id===draft.id).product.quantity_pieces,0);
+ assert.equal(trade.accounts(state)[0].balance,2);
+ await assert.rejects(trade.enqueue(state,'purchase',invoice,{purchase:{}}),/تغيّرت مسودة/);
+ await assert.rejects(trade.sync(fresh),/connection interrupted/);
+ await trade.sync(fresh);
+ assert.deepEqual(calls[0],calls[1]);
+ assert.equal(calls[1].p_action,'offline_operations_v2');
+ assert.deepEqual(calls[1].p_payload.sales.map(row=>row.action),['product_create','purchase']);
+ assert.deepEqual(calls[1].p_payload.sales[1].values,invoice);
+ assert.equal(trade.pendingPurchases().size,0);
+});

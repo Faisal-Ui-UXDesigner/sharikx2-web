@@ -5,7 +5,8 @@ import {correctionProtocols,correctionIntent,checkCorrectionConflicts,offlineCor
 import {INVOICE_DISCOUNT,invoiceAdjustmentMessage,verifyInvoiceAdjustment} from './owner-invoice-adjustment.js';
 import {purchaseAmountExceeds} from './purchase-arithmetic.js';
 import {offlinePartnerProtocols,offlinePartnerIntent,OFFLINE_SHARES,offlineSharesProtocol,offlineSharesIntent} from './owner-offline-partners.js';
-import {catalogProtocols,catalogIntent,projectOfflineCatalog} from './owner-offline-catalog.js';
+import {catalogProtocols,catalogIntent,projectOfflineCatalog,offlinePurchaseProducts} from './owner-offline-catalog.js';
+import {ownerPurchaseAccounts,ownerPurchasePlan,ownerPurchaseSettlementSupported} from './owner-purchase.js';
 import {monthlyPlan} from './monthly-plan.js';
 import {readOwnerJournal,writeOwnerJournal} from './owner-path-storage.js';
 
@@ -229,7 +230,8 @@ export function createOwnerOfflineTrade({api,project,device,storage=globalThis.l
    if(!scoped(batch)||batch.sealed||Object.entries(anchor).some(([name,value])=>value!==batch.payload[name]))throw Error(offlineTradePendingMessage);
    if(action==='sale'&&JSON.stringify(saved['draft:cart']?.items)!==JSON.stringify(values.items))
     throw Error('تغيّرت مسودة المبيعة. افتح السلة وراجعها.');
-   if(action==='purchase'&&!saved['draft:purchase']?.items?.length)
+   if(action==='purchase'&&(!saved['draft:purchase']?.items?.length||
+      JSON.stringify(saved['draft:purchase'].items)!==JSON.stringify(values.items)))
     throw Error('تغيّرت مسودة فاتورة الشراء. افتح الفاتورة وراجعها.');
    const entries=batch.payload.sales;
    if(entries.some(row=>row.action===OFFLINE_SHARES))throw Error('زامن اتفاق نسب الربح المحفوظ قبل تسجيل عمليات جديدة.');
@@ -241,8 +243,11 @@ export function createOwnerOfflineTrade({api,project,device,storage=globalThis.l
    if(catalogProtocols[action]){
     values=catalogIntent(action,values,(state.stock?.products||[]).map(row=>row.product),entries,saved['draft:inventory_product']?.values);
    }
-   if(action==='purchase'&&entries.some(row=>row.action==='product_archive'&&values.items.some(item=>item.product_id===row.values.product_id)))
-    throw Error('الصنف مؤرشف بانتظار المزامنة. راجع أصناف فاتورة الشراء.');
+   if(action==='purchase'){
+    values=ownerPurchasePlan({draft:values,projectId:project,products:offlinePurchaseProducts(state.stock?.products||[],entries),
+     suppliers:state.operating_suppliers??(state.debts||[]).filter(row=>row.confirmed&&row.kind==='supplier'),
+     accounts:ownerPurchaseAccounts(paymentAccounts(state,entries),project),settlementSupported:ownerPurchaseSettlementSupported(state)});
+   }
    if(action===OFFLINE_SHARES){
     values=offlineSharesIntent(state,values.shares);
     local={protocolVersion:Number(state.offline_account_names_bridge)===1?18:protocol.version};
@@ -346,6 +351,7 @@ export function createOwnerOfflineTrade({api,project,device,storage=globalThis.l
  return {rows,review,enqueue,sync,cacheDebts,cachedDebts,pendingDebt,cacheDetail,details,hasPending:()=>!!read().offline_trade,
   catalog:products=>projectOfflineCatalog(products,rows()),
   products:state=>saleProducts(state,rows()),
+  purchaseProducts:state=>offlinePurchaseProducts(state.stock?.products||[],rows()),
   accounts:state=>paymentAccounts(state,rows()),
   pendingPurchases:()=>quantities(rows(),'purchase','quantity_pieces'),
   pendingPurchaseReturns:()=>quantities(rows(),PURCHASE_RETURN,'quantity_pieces')};

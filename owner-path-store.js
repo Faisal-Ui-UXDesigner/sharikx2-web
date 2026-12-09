@@ -3,6 +3,7 @@ import {browserOffline,offlineTradePendingMessage,ownerSessionActor} from './own
 import {verifyInvoiceAdjustment,invoiceAdjustmentRejected} from './owner-invoice-adjustment.js';
 import {amendmentRejected} from './owner-amendment.js';
 import {createStockCorrection} from './stock-correction-flow.js';
+import {setupCapitalTotal} from './owner-partner-setup.js';
 import {entryRejectedBeforeReview} from './owner-partner-entry-errors.js';
 // New-model (accounting_version 2) server flows for the web, ported from the Android
 // OwnerPathFlow / OpeningMoneyFlow / OpeningStockFlow / OpeningProjectCreation.
@@ -10,6 +11,7 @@ import {entryRejectedBeforeReview} from './owner-partner-entry-errors.js';
 // localStorage BEFORE it is sent, so a lost reply is checked (status) instead of being sent twice.
 import {readDeviceIdentity} from './device-control.js';
 import {projectPhone} from './project-phone.js';
+import {businessType,saveBusinessType} from './shop-business-type.js';
 import {readOwnerJournal as local,writeOwnerJournal as persist,removeOwnerJournal} from './owner-path-storage.js';
 
 const uuid=()=>globalThis.crypto.randomUUID();
@@ -59,10 +61,15 @@ export function createOwnerPath({api,project,device,storage=window.localStorage}
     verifyInvoiceAdjustment(saved.pending,receipt);
     const financeValues=saved.pending?.action==='prepare_finance'?saved.pending.payload?.values:null;
     const exitDraft=saved.pending?.exitDraft;
+    const reviewedPartners=saved.pending?.payload?.values?.partners;
     if(receipt.kind==='exit'&&exitDraft&&JSON.stringify(saved[exitDraft.field])===exitDraft.snapshot)delete saved[exitDraft.field];
     saved.receipt=receipt;delete saved.pending;
     if(receipt.action==='sale'){saved['draft:cart']={items:[]};delete saved['draft:payment'];}
     if(receipt.action==='purchase')delete saved['draft:purchase'];
+    if(receipt.action==='partners_save'&&reviewedPartners){
+      saved['draft:partners']={...saved['draft:partners'],capital_review_required:false,
+        capital_approved_basis:setupCapitalTotal(reviewedPartners)};
+    }
     if(receipt.kind==='partner_entry')delete saved['draft:partner_entry'];
     if(financeValues?.partner_id){
       const kind=financeValues.kind==='debt_repayment'?financeValues.debt_kind+'_debt_repayment':financeValues.kind;
@@ -75,7 +82,10 @@ export function createOwnerPath({api,project,device,storage=window.localStorage}
     if(pending.device!==device)throw new Error('هذا الطلب بدأ من متصفح آخر');
     const payload=structuredClone(pending.payload);let response;
     try{response=await call(pending.action,payload);}catch(error){
-      if(entryRejectedBeforeReview(pending.action,payload,error)||amendmentRejected(pending.action,error)||invoiceAdjustmentRejected(pending.action,error)){
+      const rejectedOpeningDebt=error.status===400&&(
+        pending.action==='debts_confirm_all'&&['DEBT_REVIEW_CHANGED','DEBT_AMOUNT_REQUIRED'].includes(error.message)||
+        pending.action==='debt_delete'&&['DEBT_NOT_FOUND','DEBT_ALREADY_CONFIRMED'].includes(error.message));
+      if(rejectedOpeningDebt||entryRejectedBeforeReview(pending.action,payload,error)||amendmentRejected(pending.action,error)||invoiceAdjustmentRejected(pending.action,error)){
         const current=read();if(current.pending?.payload?.request_id===payload.request_id&&!current.pending.preview){delete current.pending;write(current);}
       }
       throw error;
@@ -179,6 +189,7 @@ export function createOpeningMoney({api,project,device,storage=window.localStora
         if(s.status==='confirmed')state=checked(await rpc('sharikx2_opening_money_state_v1'));}
       return {...structuredClone(state),pending:read().pending||null};
     },
+    hasPending:()=>!!read().pending,
     async save(values){
       if(read().pending||read().correction_pending)throw new Error('تحقق من نتيجة المراجعة السابقة أولاً');
       state=checked(await rpc('sharikx2_save_opening_money_draft_v1',{p_revision:state.revision,p_source_token:state.source_token,p_values:values}));
@@ -295,23 +306,37 @@ export function createOpeningStock({api,project,device,storage=window.localStora
 export function createOpeningProject({api,storage=window.localStorage}){
   const device=deviceId(api,storage),key=`opening-creation-v2:${device}`;
   const read=()=>{const value=local(storage,key);return Object.keys(value).length?value:null;};
+  const status=pending=>api.rpc('sharikx2_opening_creation_status_v1',{p_request:pending.request_id,p_device:device});
   const accept=(pending,receipt)=>{
-    if(receipt?.status!=='created'||Number(receipt.accounting_version)!==2||receipt.request_id!==pending.request_id||receipt.project?.id!==receipt.project_id)
+    if(receipt?.status!=='created'||Number(receipt.accounting_version)!==2||receipt.request_id!==pending.request_id||
+       !receipt.project_id||receipt.project?.id!==receipt.project_id)
       throw new Error('نتيجة إنشاء المحل غير مؤكدة. حاول مرة ثانية بنفس البيانات.');
+    if(pending.business_type)saveBusinessType(receipt.project_id,pending.business_type,storage);
     removeOwnerJournal(storage,key);return receipt.project;
   };
   return {
-    pending:()=>{const p=read();return p?{name:p.name,phone:p.phone}:null;},
-    forget:()=>removeOwnerJournal(storage,key),
-    async create(name,phone,pin,country){
+    pending:()=>{const p=read();return p?{name:p.name,phone:p.phone,business_type:p.business_type}:null;},
+    async check(){
+      const pending=read();
+      if(!pending)return null;
+      const result=await status(pending);
+      return result?.status==='not_found'?null:accept(pending,result);
+    },
+    async create(name,phone,pin,country,activity){
       name=String(name||'').trim();phone=projectPhone(phone,country);
       if(name.length<2||!/^[0-9]{4}$/.test(pin||''))throw new Error('اكتب اسم المحل ورقم الجوال ورقماً سرياً من 4 أرقام');
+      if(activity&&!businessType(activity))throw Error('اختر نوع نشاط المحل.');
       let pending=read();
-      if(!pending){pending={request_id:uuid(),name,phone,device_id:device};persist(storage,key,pending);} // PIN is never stored
-      else if(pending.name!==name||pending.phone!==phone)throw new Error(`عندك طلب إنشاء سابق باسم «${pending.name}». أكمله بنفس الاسم والرقم أولاً.`);
-      const status=await api.rpc('sharikx2_opening_creation_status_v1',{p_request:pending.request_id,p_device:device});
-      if(status?.status==='created')return accept(pending,status);
-      if(status?.status!=='not_found')throw new Error('نتيجة إنشاء المحل غير مؤكدة. حاول مرة ثانية.');
+      if(!pending){
+        pending={request_id:uuid(),name,phone,device_id:device,...(activity&&{business_type:activity})};
+        persist(storage,key,pending);
+      }else if(pending.name!==name||pending.phone!==phone||pending.business_type&&pending.business_type!==activity){
+        throw new Error(`عندك طلب إنشاء سابق باسم «${pending.name}». أكمله بنفس البيانات أولاً.`);
+      }else if(activity&&!pending.business_type){
+        pending.business_type=activity;persist(storage,key,pending);
+      }
+      const result=await status(pending);
+      if(result?.status!=='not_found')return accept(pending,result);
       return accept(pending,await api.rpc('sharikx2_create_opening_project_v1',{p_request:pending.request_id,p_device:device,p_name:name,p_phone:phone,p_pin:pin}));
     },
   };

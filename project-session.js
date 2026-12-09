@@ -9,7 +9,10 @@ import {createDeviceRegistration} from './device-registration.js';
 const KEY = 'sharikx2-open-project-v1';
 
 export function rememberProject(storage, project, role, backendScope) {
-  try { storage?.setItem(KEY, JSON.stringify({project, role, backendScope})); } catch {}
+  const {id,name,project_number,currency,accounting_version,subscription_status,subscription_expires_at,owner_phone}=project;
+  const snapshot={id,name,project_number,currency,accounting_version,subscription_status,subscription_expires_at,
+    ...(role==='owner'&&{owner_phone})};
+  try { storage?.setItem(KEY, JSON.stringify({project:snapshot,role,backendScope})); } catch {}
 }
 export function forgetProject(storage) {
   try { storage?.removeItem(KEY); } catch {}
@@ -20,6 +23,17 @@ export function savedProject(storage) {
     if (!value || typeof value.project?.id !== 'string' || !['owner', 'viewer'].includes(value.role)) return null;
     return value;
   } catch { return null; }
+}
+
+export async function readViewerProject(api,id){
+  if(typeof id!=='string'||!id)throw Error('تعذر قراءة هوية المحل المشترك.');
+  const query=new URLSearchParams({id:`eq.${id}`,archived_at:'is.null',
+    select:'id,name,project_number,currency,subscription_status',limit:'2'});
+  const rows=await api.request(`/rest/v1/sharikx2_projects?${query}`,{cache:'no-store'});
+  const project=Array.isArray(rows)&&rows.length===1?rows[0]:null;
+  if(project?.id!==id||typeof project.name!=='string'||!(/^[A-Z]{3}$/.test(project.currency??''))||
+     project.subscription_status==='suspended')throw Error('هذا المحل غير متاح للاطلاع. تحقق من صلاحية المشاركة.');
+  return project;
 }
 
 /** Owners require explicit project-scoped server metadata. Viewer stays read-only. */

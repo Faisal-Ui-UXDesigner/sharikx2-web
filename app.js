@@ -37,7 +37,9 @@ import {openSubscriptionStatus,renderSubscriptionPlans} from './subscription-ui.
 import {renderOwnerPasswordAction} from './owner-password-ui.js';
 import {bindProjectNotificationBell} from './project-notification-bell.js';
 import {createNotificationReadState} from './project-notification-state.js';
-import {rememberProject,forgetProject,savedProject,projectAccountingVersion,registerFirstDevice,loadProjectNumber} from './project-session.js';
+import {rememberProject,forgetProject,savedProject,projectAccountingVersion,registerFirstDevice,loadProjectNumber,readViewerProject} from './project-session.js';
+import {completeGoogleOwnerLogin,googleOwnerCallback,cleanGoogleOwnerCallback} from './owner-google-login.js';
+import {entryFrame} from './entry-ui.js';
 import {mountOwnerPath} from './owner-path-ui.js';
 import {showToast} from './toast-ui.js';
 let sessionStore=null;try{sessionStore=window.sessionStorage;}catch{}
@@ -60,16 +62,16 @@ let releaseShellLayout=()=>{};
 let releaseNotificationBell=()=>{},notificationReadState=createNotificationReadState(),releaseOwnerPath=()=>{};
 bindPwaInstall({root:document.querySelector('#install-action')});
 function notice(message){showToast(message);}
-function entry(){
+function entry(loginError){
  releaseOwnerPath();releaseOwnerPath=()=>{};
  releaseShellLayout();releaseShellLayout=()=>{};
  releaseNotificationBell();releaseNotificationBell=()=>{};
  notificationReadState=createNotificationReadState();
  epoch++;api.clearDeviceContext();project=null;setCurrency('ILS');forgetProject(sessionStore);
- reportState=createReportState();inventoryViewStore=createInventoryViewStore();resetDebtViews();
- openOnboarding({app,api,storage:sessionStore,onOpen:(opened,role)=>{void openProject(opened,role);}});
+ accountPeriod='month';reportState=createReportState();inventoryViewStore=createInventoryViewStore();resetDebtViews();
+ openOnboarding({app,api,storage:sessionStore,loginError,onOpen:(opened,role,options)=>{void openProject(opened,role,options);}});
 }
-async function openProject(opened,role,{restoring=false}={}){
+async function openProject(opened,role,{restoring=false,initialPage}={}){
  releaseOwnerPath();releaseOwnerPath=()=>{};
  releaseShellLayout();releaseShellLayout=()=>{};
  releaseNotificationBell();releaseNotificationBell=()=>{};
@@ -79,12 +81,16 @@ async function openProject(opened,role,{restoring=false}={}){
  app.innerHTML='<section class="entry"><p role="status">جارٍ التحقق من نظام حسابات المحل…</p></section>';
  let version;
  const offlineRestore=restoring&&navigator.onLine===false&&role==='owner'&&opened.accounting_version===2;
- try{version=offlineRestore?2:await projectAccountingVersion(api,opened.id,role);}
+ try{
+  if(role==='viewer'){
+   if(restoring||!opened.currency)opened=await readViewerProject(api,opened.id);
+  }else version=offlineRestore?2:await projectAccountingVersion(api,opened.id,role);
+ }
  catch(error){
   if(!current())return;
-  app.innerHTML='<section class="entry"><h1>تعذر فتح المحل بأمان</h1><p role="alert"></p><button class="primary" data-retry-mode>إعادة التحقق</button><button class="outline" data-exit-mode>الرجوع للدخول</button></section>';
+  app.innerHTML='<section class="entry"><h1>تعذر فتح المحل</h1><p role="alert"></p><button class="primary" data-retry-mode>إعادة التحقق</button><button class="outline" data-exit-mode>الرجوع للدخول</button></section>';
   app.querySelector('[role=alert]').textContent=error.message;
-  app.querySelector('[data-retry-mode]').onclick=()=>{if(current())void openProject(opened,role);};
+  app.querySelector('[data-retry-mode]').onclick=()=>{if(current())void openProject(opened,role,{restoring,initialPage});};
   app.querySelector('[data-exit-mode]').onclick=()=>{if(current()){api.clearSession();entry();}};
   return;
  }
@@ -93,20 +99,37 @@ async function openProject(opened,role,{restoring=false}={}){
  if(version===2){
   releaseOwnerPath();releaseShellLayout();releaseShellLayout=()=>{};releaseNotificationBell();releaseNotificationBell=()=>{};
   epoch++;api.clearDeviceContext();project={...opened,accounting_version:2};mode=role;rememberProject(sessionStore,project,role,api.config.url);setCurrency(opened.currency);
-  releaseOwnerPath=mountOwnerPath({app,api,project,notice,offlineShell:!!offlineScope,theme:{controller:themeController,mode:()=>themeController.get(),toggle:()=>themeController.set(themeController.get()==='dark'?'light':'dark')},
+  releaseOwnerPath=mountOwnerPath({app,api,project,notice,initialPage,offlineShell:!!offlineScope,theme:{controller:themeController,mode:()=>themeController.get(),toggle:()=>themeController.set(themeController.get()==='dark'?'light':'dark')},
    onExit:()=>{api.clearSession();forgetProject(sessionStore);entry();}});
   return;
  }
- notificationReadState=createNotificationReadState();project=opened;mode=role;rememberProject(sessionStore,opened,role);
+ notificationReadState=createNotificationReadState();project=opened;mode=role;rememberProject(sessionStore,opened,role,api.config.url);
  setCurrency(project.currency);screen=role==='viewer'?'accounts':'cashier';shell();
+ if(role==='viewer'){
+  if(!restoring)notice('تم الدخول إلى المحل بصلاحية مشاهدة.');
+  return;
+ }
  void promptOpeningDistribution({api,storage:sessionStore,projectId:opened.id,mode:role,isCurrent:()=>project?.id===opened.id&&mode===role,onComplete:shell})
   .catch(error=>{if(project?.id===opened.id)notice(error.message);});
  // A shop created on the web opens before its number is known: read it once and refresh the header.
- if(!opened.project_number)loadProjectNumber(api,opened.id).then(number=>{if(number&&project?.id===opened.id){project={...project,project_number:number};rememberProject(sessionStore,project,mode);shell();}}).catch(()=>{});
+ if(!opened.project_number)loadProjectNumber(api,opened.id).then(number=>{if(number&&project?.id===opened.id){project={...project,project_number:number};rememberProject(sessionStore,project,mode,api.config.url);shell();}}).catch(()=>{});
  // A shop created on the web has no controlling device yet: register this browser (first controller only).
  registerFirstDevice({api,projectId:opened.id,role,isCurrent:()=>project?.id===opened.id&&mode===role})
   .then(registered=>{if(registered&&project?.id===opened.id)shell();})
   .catch(error=>{if(project?.id===opened.id)notice(error.message);});
+}
+function openWorkspaceMenu(){
+ const viewer=mode==='viewer',dialog=document.createElement('dialog');
+ dialog.innerHTML=`<h2>القائمة</h2><div class="menu-list"><button data-go="settings">الإعدادات</button><button ${viewer?'data-leave-shared':'data-logout'}>${viewer?'الخروج من المشروع':'تسجيل الخروج'}</button></div><button data-close class="outline">إغلاق</button>`;
+ app.append(dialog);dialog.showModal();dialog.addEventListener('close',()=>dialog.remove());
+ dialog.querySelector('[data-close]').onclick=()=>dialog.close();
+ dialog.querySelector('[data-go]').onclick=()=>{screen='settings';dialog.remove();shell();};
+ if(viewer)dialog.querySelector('[data-leave-shared]').onclick=()=>{
+  dialog.innerHTML='<h2>الخروج من المشروع</h2><p>سيتم إغلاق المشروع على هذا الجهاز فقط. ستبقى عضويتك وبيانات المشروع محفوظة.</p><div class="actions"><button class="primary" data-confirm-leave>خروج</button><button class="outline" data-cancel-leave>إلغاء</button></div>';
+  dialog.querySelector('[data-confirm-leave]').onclick=()=>{dialog.remove();entry();};
+  dialog.querySelector('[data-cancel-leave]').onclick=()=>dialog.close();
+ };
+ else dialog.querySelector('[data-logout]').onclick=()=>{api.clearSession();dialog.remove();entry();};
 }
 function shell(){
  releaseShellLayout();
@@ -115,11 +138,14 @@ function shell(){
  api.setDeviceContext({projectId:project.id,mode,identityStorage:identityStore});
  app.innerHTML=appShellMarkup({project,mode,screen});
  releaseShellLayout=bindAppShellLayout(app.querySelector('.native-app'));
- app.querySelector('[data-menu]')?.addEventListener('click',()=>{const dialog=document.createElement('dialog');dialog.innerHTML=`<h2>القائمة</h2><div class="menu-list"><button data-go="settings">الإعدادات</button><button data-logout>تسجيل الخروج</button></div><button data-close class="outline">إغلاق</button>`;app.append(dialog);dialog.showModal();dialog.addEventListener('close',()=>dialog.remove());dialog.querySelector('[data-close]').onclick=()=>dialog.close();dialog.querySelector('[data-logout]').onclick=()=>{api.clearSession();dialog.remove();entry();};dialog.querySelector('[data-go]').onclick=()=>{screen='settings';dialog.remove();shell();};});
+ app.querySelector('[data-menu]')?.addEventListener('click',openWorkspaceMenu);
  releaseNotificationBell=bindProjectNotificationBell({button:app.querySelector('[data-notifications]'),api,project,mode,readState:notificationReadState,owner:app,isCurrent:()=>revision===epoch});
  app.querySelector('[data-plan]')?.addEventListener('click',()=>openSubscriptionStatus({api,container:app,project,mode,isCurrent:()=>revision===epoch,onPlans:()=>{screen='plans';shell();}}));
  app.querySelector('[data-subscribe]')?.addEventListener('click',()=>{screen='plans';shell();});
- app.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>{screen=b.dataset.page;shell();});
+ app.querySelectorAll('[data-page]').forEach(b=>{
+  const target=b.dataset.page;
+  b.onclick=()=>{if(revision!==epoch||mode==='viewer'&&target==='cashier')return;screen=target;shell();};
+ });
  const content=app.querySelector('#content');content.innerHTML='<div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div>';window.scrollTo({top:0,behavior:'instant'});load(content,revision);
  renderDeviceBanner({api,container:app.querySelector('.workspace'),project,mode,identityStorage:identityStore,isCurrent:()=>revision===epoch});
 }
@@ -192,6 +218,14 @@ function personPayment(kind,person,revision=epoch,projectId=project.id){
 function personDetails(kind,person){const revision=epoch,projectId=project.id;return openDebtDetails({api,container:app,projectId,kind,person,mode,storage:sessionStore,isCurrent:()=>revision===epoch,onSaved:shell,onDebtSale:customer=>openSale({api,projectId,mode,storage:sessionStore,initialCustomer:customer,isCurrent:()=>revision===epoch,onSaved:shell}),onCollect:person=>personPayment(kind,person,revision,projectId)});}
 document.addEventListener('click',event=>{if(event.target.closest?.('#logout')){api.clearSession();forgetProject(sessionStore);}},true);
 // Reload keeps the opened shop (token and project are both per tab); otherwise start at the entry screen.
-if(restoredProject&&api.auth)void openProject(restoredProject.project,restoredProject.role,{restoring:true});else entry();
+const accessUrl=new URL(location.href);
+if(googleOwnerCallback(accessUrl)){
+ history.replaceState(history.state,'',cleanGoogleOwnerCallback(accessUrl));
+ app.innerHTML=entryFrame('<p role="status">جارٍ التحقق من دخول المالك بحساب Google…</p>','login');
+ completeGoogleOwnerLogin({api,location:accessUrl,storage:sessionStore,identityStorage:identityStore})
+  .then(opened=>openProject(opened,'owner'),error=>entry(error.message));
+}else if(restoredProject&&api.auth&&(!restoredProject.backendScope||restoredProject.backendScope===api.config.url))
+ void openProject(restoredProject.project,restoredProject.role,{restoring:true});
+else entry();
 if(!window.SHARIKX2_CONFIG&&!offlineScope)notice('تعذر تحميل إعدادات الاتصال؛ اتصل بالإنترنت ثم أعد تحميل التطبيق.');
 if('serviceWorker' in navigator) navigator.serviceWorker.register('./service-worker.js').then(reg=>{reg.addEventListener('updatefound',()=>{const worker=reg.installing;if(!worker)return;worker.addEventListener('statechange',()=>{if(worker.state==='installed'&&navigator.serviceWorker.controller){const button=document.createElement('button');button.className='primary';button.textContent='تحديث التطبيق الآن';button.onclick=()=>{worker.postMessage({type:'SKIP_WAITING'});location.reload();};document.querySelector('#notice')?.append(button);}});});}).catch(()=>notice('تعذر تهيئة التثبيت؛ يمكنك الاستمرار باستخدام المتصفح'));

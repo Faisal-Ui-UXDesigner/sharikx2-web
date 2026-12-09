@@ -63,6 +63,16 @@ export function catalogIntent(action,input,products,entries,unresolvedCreate){
  return values;
 }
 
+export function offlinePurchaseProducts(confirmed,entries){
+ const byId=new Map(confirmed.map(row=>[row.product.id,row]));
+ return projectOfflineCatalog(confirmed.map(row=>row.product),entries)
+  .filter(product=>product.active!==false)
+  .map(product=>{
+   const source=byId.get(product.id);
+   return source?{...source,product}:{product,source_token:`local-pending:${product.id}`};
+  });
+}
+
 export function offlineProductEdit(product,changes){
  return {product_id:product.id,expected_metadata:metadata(product),...(changes&&{metadata:changes})};
 }

@@ -93,6 +93,16 @@ export class Api {
     if(!response.ok){const error=new Error(payload?.message||payload?.error_description||'تعذر الاتصال بالسيرفر');error.status=response.status;throw error;}
     return payload;
   }
+  authFromResponse(data){
+    const lifetime=Number(data?.expires_in??3600);
+    const auth=storedSession({access_token:data?.access_token,refresh_token:data?.refresh_token,expires_at:Date.now()/1000+lifetime});
+    if(!auth||!Number.isFinite(lifetime)||lifetime<=0)throw Error('INVALID_AUTH_RESPONSE');
+    return auth;
+  }
+  saveAuth(auth){
+    this.auth=auth;
+    try{this.storage?.setItem(this.sessionKey,JSON.stringify(auth));}catch{}
+  }
   async session() {
     if(this.auth && this.auth.expires_at>Date.now()/1000+60) return this.auth.access_token;
     if(!this.refreshing){
@@ -103,10 +113,7 @@ export class Api {
         const body=old?.refresh_token?{refresh_token:old.refresh_token}:{};
         const data=await this.fetch(path,{method:'POST',body:JSON.stringify(body)});
         this.assertGeneration(generation);
-        const lifetime=Number(data?.expires_in??3600);
-        if(typeof data?.access_token!=='string'||!data.access_token||typeof data.refresh_token!=='string'||!data.refresh_token||!Number.isFinite(lifetime)||lifetime<=0)throw new Error('INVALID_AUTH_RESPONSE');
-        this.auth={access_token:data.access_token,refresh_token:data.refresh_token,expires_at:Date.now()/1000+lifetime};
-        try{this.storage?.setItem(this.sessionKey,JSON.stringify(this.auth));}catch{}
+        this.saveAuth(this.authFromResponse(data));
         return data.access_token;
       })().finally(()=>{if(this.refreshing===pending)this.refreshing=null;});
       this.refreshing=pending;
@@ -141,7 +148,7 @@ export class Api {
   createProject(name,phone,password,country) {return this.rpc('create_sharikx2_project_v3',{p_name:name,p_owner_phone:projectPhone(phone,country),p_owner_password:password,p_wallet_1_name:'بال باي',p_wallet_2_name:'جوال باي'});}
   saveFinanceState(id,state,revision=0) {return this.rpc('save_sharikx2_finance_state_v1',{p_project_id:id,p_state:state,p_expected_revision:revision});}
   transferOpening(id,from,to,amount) {return this.rpc('transfer_sharikx2_account_v2',{p_project_id:id,p_from_account_id:from,p_to_account_id:to,p_amount:amount,p_note:'توزيع رأس المال الافتتاحي'});}
-  join(pin) {return this.rpc('join_sharikx2_project_v1',{p_share_pin:pin});}
+  join(pin) {return this.rpc('join_sharikx2_project_v1',{p_share_pin:sharePin(pin)});}
   async deviceControl(projectId){
     if(typeof projectId!=='string'||!projectId.trim())throw new Error('هوية المشروع غير صالحة');const generation=this.generation;
     const query=new URLSearchParams({project_id:`eq.${projectId}`,select:'project_id,active_device_id,active_device_name,generation,last_seen_at,requested_device_id,requested_device_name,requested_at',limit:'2'});

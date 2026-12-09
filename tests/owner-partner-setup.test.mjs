@@ -1,6 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {setupNumber,setupCapitalTotal,setupTotalMatches,proposedSetupCapital,checkedPartnerSetup} from '../owner-partner-setup.js';
+import {setupNumber,setupCapitalTotal,setupTotalMatches,proposedSetupCapital,checkedPartnerSetup,openingCapitalReview} from '../owner-partner-setup.js';
+test('capital review compares exact recorded values and keeps a previous approval basis',()=>{
+ const state={partners_saved:true,opening_locked:false,partners:[{capital:'12.1250001'}],value_recorded_so_far:'12.1250001'};
+ assert.equal(openingCapitalReview({},state),null);
+ assert.deepEqual(openingCapitalReview({}, {...state,value_recorded_so_far:'12.1250002'}),{recorded:'12.1250002',saved:'12.1250001'});
+ assert.deepEqual(openingCapitalReview({capital_approved_basis:'12'},state),{recorded:'12.1250001',saved:'12.1250001'});
+ assert.equal(openingCapitalReview({capital_review_required:true},{...state,opening_locked:true}),null);
+});
 test('setup accepts seven exact capital places and redundant zeros without relaxing precision',()=>{
  assert.equal(setupNumber('٠٫١٠٠٥٠٠٠٠٠',7),'0.1005');assert.equal(setupNumber(.0000001,7),'0.0000001');assert.equal(setupNumber('1.0000',0),'1');
  for(const value of ['0.00000001','bad','-1','1000000000000',null])assert.throws(()=>setupNumber(value,7));

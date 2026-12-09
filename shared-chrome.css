@@ -29,6 +29,14 @@
 .entry-progress>div{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}
 .entry-progress i{height:5px;border-radius:6px;background:var(--border)}
 .entry-progress i:first-child{background:var(--primary)}
+.native-entry[data-entry-page=create] .entry-fields>label{margin-bottom:16px}
+.native-entry[data-entry-page=create] .entry-phone-hint{margin:-8px 0 16px}
+.native-entry .entry-business-field{display:block;width:100%;min-height:52px;margin-top:8px;text-align:start;font-weight:400}
+.native-entry[data-entry-page=create] [data-create-feedback]:empty{display:none}
+.native-entry .entry-access-actions{display:grid;gap:12px}
+.native-entry[data-entry-page=recovery-options] .choice{display:flex;align-items:center;gap:10px;margin-bottom:4px}
+.native-entry[data-entry-page=recovery-options] .choice input{margin:0;width:auto;min-height:unset}
+.native-entry[data-entry-page=recovery-options] .entry-fields>.small{margin:0 24px 20px 0}
 .native-entry [data-replacement] output{display:block;margin-block:12px;text-align:center;font-size:18px;overflow-wrap:anywhere;user-select:all}
 .native-entry [data-replacement] .choice input{min-height:20px;margin:0;padding:0;width:20px}
 .entry-fields{min-width:0}.native-entry label{font-size:14px;font-weight:600;margin-bottom:20px}

@@ -26,6 +26,16 @@ export function proposedSetupCapital(rows,recorded){
  const total=units(recorded,7);let allocated=0n;
  return rows.map((row,index)=>{const value=index===rows.length-1?total-allocated:total*units(row.share,4)/1000000n;allocated+=value;return {...row,capital:text(value,7)};});
 }
+export function openingCapitalReview(draft,state){
+ if(state.opening_locked||!state.partners_saved)return null;
+ const recorded=state.value_recorded_so_far;
+ let saved=null;
+ try{saved=setupCapitalTotal(state.partners);}catch{}
+ const outdatedBasis=draft.capital_approved_basis!=null&&!setupTotalMatches([{capital:draft.capital_approved_basis}],'capital',recorded);
+ if(!draft.capital_review_required&&!outdatedBasis&&saved!==null&&setupTotalMatches(state.partners,'capital',recorded))return null;
+ return {recorded,saved};
+}
+
 export function checkedPartnerSetup(draft,state,cap){
  if(!Array.isArray(draft.partners)||!draft.partners.length)throw Error('أضف شريكًا واحدًا على الأقل');
  const ids=new Set(),partners=draft.partners.map(row=>{

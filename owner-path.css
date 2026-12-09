@@ -295,6 +295,8 @@
 .inventory-product-table [data-inventory-row]{cursor:pointer}
 .offline-trade-banner p{margin-block:.35rem .65rem}
 .offline-trade-operation{margin-block-end:.45rem}
+.opening-money-card .op-field{margin-block:8px 0}
+.opening-money-card [data-none][aria-pressed=true]{border-color:var(--text);background:var(--field)}
 .inventory-current-page .inventory-product-table tbody .inventory-pending-purchase>td{
  height:auto;padding-block:3px 8px;padding-inline:9px;border:0;background:transparent;
  color:var(--muted);font-size:.8rem;

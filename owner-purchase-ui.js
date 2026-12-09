@@ -8,16 +8,17 @@ import {openPurchaseProductChoice} from './purchase-product-choice-ui.js';
 import {purchaseCalculatorButton,openPurchaseCalculator} from './purchase-calculator-ui.js';
 import {ownerPurchaseReviewMarkup} from './owner-purchase-review-ui.js';
 import {productListContent} from './product-list-ui.js';
+import {openBarcodeScanner} from './barcode-scanner.js';
 import {showToast} from './toast-ui.js';
 
-export function renderOwnerPurchase({container,actions,projectId,products,suppliers,accounts:sourceAccounts,draft,settlementSupported,saveDraft,isCurrent=()=>true,onSubmit,onNewProduct,onNewSupplier,onExit}){
+export function renderOwnerPurchase({container,actions,projectId,products,suppliers,accounts:sourceAccounts,draft,settlementSupported,saveDraft,isCurrent=()=>true,onSubmit,onNewProduct,onNewSupplier,onExit,canCreateProduct=true,pendingProduct}){
  const current=()=>container.isConnected&&isCurrent();let child=null,accounts;
  const fail=error=>{if(current()){const alert=container.querySelector('[role=alert]');if(alert){alert.textContent=error.message||'راجع بيانات الفاتورة';alert.hidden=false;alert.scrollIntoView({block:'nearest'});}}};
  try{accounts=ownerPurchaseAccounts(sourceAccounts,projectId);}catch(error){container.innerHTML='<p role="alert"></p>';fail(error);return;}
  const data={version:2,step:[0,1,2].includes(draft.step)?draft.step:0,items:structuredClone(draft.items||[]),supplier_id:draft.supplier_id||'',payments:structuredClone(draft.payments||[]),
   entry:structuredClone(draft.entry||{product_id:draft.product_id||'',quantity:draft.quantity||'',unit_cost:draft.unit_cost||''})};
  if(!draft.payments&&draft.paid)data.payments=[{account_id:draft.account_id||accounts.find(a=>a.type==='cash')?.id||accounts[0]?.id,amount:draft.paid}];
- const editable=()=>current()&&!child?.isConnected;
+ const editable=()=>current()&&!child?.isConnected&&!container.querySelector('dialog[open]');
  const persist=()=>{if(!current())return false;try{saveDraft(structuredClone(data));return true;}catch(error){fail(error);return false;}};
  const field=(name,label,value)=>`<label class="op-field">${escape(label)}<input name="${name}" aria-label="${escape(label)}" inputmode="decimal" dir="ltr" value="${escape(value)}" autocomplete="off"></label>`;
  let step=data.items.length?data.step:0,reviewed=null,submitted=false;
@@ -25,7 +26,7 @@ export function renderOwnerPurchase({container,actions,projectId,products,suppli
  container.innerHTML=`
   <div class="purchase-step-heading"><h2 tabindex="-1" data-purchase-step-title></h2><div class="op-progress" aria-hidden="true"><i></i><i></i><i></i></div></div>
   <section class="purchase-stage" data-purchase-stage="0"><h3>أصناف الفاتورة</h3>
-   <article class="op-card purchase-product-entry"><button type="button" class="outline owner-product-select" data-choose-owner-product>اختر صنفًا — بحث وتصنيفات</button><div data-owner-entry hidden><div class="owner-purchase-fields">${field('qty','الكمية',data.entry.quantity)}${field('cost',`سعر شراء الوحدة (${currencySymbol(currency())})`,data.entry.unit_cost)}</div><p class="muted small" data-purchase-unit></p><button type="button" class="outline" data-add-owner-line>إضافة صنف آخر</button></div><button type="button" class="ghost" data-new-product>+ صنف جديد في البضاعة</button></article>
+   <article class="op-card purchase-product-entry"><button type="button" class="outline owner-product-select" data-choose-owner-product>اختر صنفًا — بحث وتصنيفات</button><div data-owner-entry hidden><div class="owner-purchase-fields">${field('qty','الكمية',data.entry.quantity)}${field('cost',`سعر شراء الوحدة (${currencySymbol(currency())})`,data.entry.unit_cost)}</div><p class="muted small" data-purchase-unit></p><button type="button" class="outline" data-add-owner-line>إضافة صنف آخر</button></div><div class="actions"><button type="button" class="outline" data-purchase-scan>مسح باركود الصنف</button>${canCreateProduct?'<button type="button" class="ghost" data-new-product>+ صنف جديد في البضاعة</button>':''}</div>${pendingProduct?'<button type="button" class="outline" data-resume-purchase-product>استكمال حفظ الصنف السابق</button>':''}</article>
    <div data-owner-purchase-lines></div>
   </section>
   <section class="purchase-stage" data-purchase-stage="1" hidden><article class="op-card"><h3>بيانات المورد</h3>
@@ -75,8 +76,8 @@ export function renderOwnerPurchase({container,actions,projectId,products,suppli
  }
  function redraw(){
   const product=products.find(row=>row.product.id===data.entry.product_id)?.product;
-  entry.hidden=!data.entry.product_id;container.querySelector('[data-choose-owner-product]').innerHTML=product?productListContent(product):'اختر صنفًا — بحث وتصنيفات';
-  container.querySelector('[data-purchase-unit]').textContent=`الكمية بوحدة ${product?.base_unit||'وحدة'}`;
+  entry.hidden=!product;container.querySelector('[data-choose-owner-product]').innerHTML=product?productListContent(product):'اختر صنفًا — بحث وتصنيفات';
+  container.querySelector('[data-purchase-unit]').textContent=`الكمية بوحدة ${product?.base_unit||'وحدة'}${product?.pending_sync?' · الصنف بانتظار المزامنة':''}`;
   const list=container.querySelector('[data-owner-purchase-lines]');
   list.innerHTML=data.items.map((line,index)=>{const p=products.find(row=>row.product.id===line.product_id)?.product||{name:'صنف غير متاح'};return `<article class="op-card">${productListContent(p)}<p>${escape(line.quantity_pieces)} ${escape(p.base_unit||'')} × ${escape(money(line.unit_cost,4))} = <b>${escape(money(purchaseLineTotal(line.quantity_pieces,line.unit_cost),2))}</b></p><div class="op-row"><button type="button" class="outline" data-edit-owner-line="${index}">تعديل</button><button type="button" class="outline" data-delete-owner-line="${index}">حذف</button></div></article>`;}).join('')||'<p class="muted">لم تُضف أصناف للفاتورة بعد.</p>';
   for(const button of list.querySelectorAll('[data-edit-owner-line]'))button.onclick=()=>{if(editable())select(data.items[Number(button.dataset.editOwnerLine)].product_id);};
@@ -119,7 +120,7 @@ export function renderOwnerPurchase({container,actions,projectId,products,suppli
   input('qty').value=data.entry.quantity;input('cost').value=data.entry.unit_cost;container.querySelector('[data-add-owner-line]').textContent=saved?'حفظ التعديل وإضافة صنف آخر':'إضافة صنف آخر';persist();redraw();input('qty').focus();
  }
  function choose(){if(!editable())return;read();if(!persist())return;
-  child=openPurchaseProductChoice({products:products.map(row=>row.product),projectId,selectedId:data.entry.product_id,mode:'owner',loadSettings:async()=>({defaults:[]}),isCurrent:current,onClose:()=>{child=null;},onSelected:row=>{if(current())select(row.id);}});
+  child=openPurchaseProductChoice({products:products.map(row=>row.product),projectId,selectedId:data.entry.product_id,mode:'owner',loadSettings:async()=>({defaults:[]}),isCurrent:current,onClose:()=>{child=null;},onNewProduct:canCreateProduct&&onNewProduct?()=>onNewProduct('',container):undefined,onSelected:row=>{if(current())select(row.id);}});
  }
  function addEntry(){
   read();if(!data.entry.product_id)return;
@@ -147,7 +148,30 @@ export function renderOwnerPurchase({container,actions,projectId,products,suppli
  });
  container.querySelector('[data-choose-owner-product]').onclick=()=>{if(!editable())return;try{if(data.entry.product_id&&(input('qty').value.trim()||input('cost').value.trim()))addEntry();choose();}catch(error){fail(error);}};
  container.querySelector('[data-add-owner-line]').onclick=()=>{if(!editable())return;try{addEntry();choose();}catch(error){fail(error);}};
- container.querySelector('[data-new-product]').onclick=()=>{if(!editable())return;try{if(data.entry.product_id&&(input('qty').value.trim()||input('cost').value.trim()))addEntry();read();if(persist())onNewProduct?.();}catch(error){fail(error);}};
+ function prepareProductEntry(){
+  if(!editable())return false;
+  if(data.entry.product_id&&(input('qty').value.trim()||input('cost').value.trim()))addEntry();
+  read();return persist();
+ }
+ const add=barcode=>onNewProduct?.(barcode,container);
+ container.querySelector('[data-new-product]')?.addEventListener('click',()=>{
+  try{if(prepareProductEntry())add('');}catch(error){fail(error);}
+ });
+ container.querySelector('[data-resume-purchase-product]')?.addEventListener('click',()=>{
+  try{if(prepareProductEntry())pendingProduct();}catch(error){fail(error);}
+ });
+ container.querySelector('[data-purchase-scan]').onclick=()=>{
+  try{
+   if(!prepareProductEntry())return;
+   void openBarcodeScanner({container,onDetected:barcode=>{
+    if(!current())return;
+    const match=products.find(row=>String(row.product.barcode??'').trim()===barcode);
+    if(match)select(match.product.id);
+    else if(canCreateProduct)add(barcode);
+    else fail(Error('هذا الباركود غير مسجل. استكمل حفظ الصنف السابق أو اتصل بالإنترنت لإضافة صنف.'));
+   },isCurrent:current}).catch(fail);
+  }catch(error){fail(error);}
+ };
  container.querySelector('[data-new-supplier]').onclick=()=>{if(editable()){read();if(persist())onNewSupplier?.();}};
  submit.onclick=()=>{if(!editable()||submitted)return;try{
   if(step===3){if(reviewed){submitted=true;onSubmit(reviewed);}return;}
