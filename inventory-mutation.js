@@ -7,7 +7,7 @@ import {openInventoryChoice} from './inventory-choice-ui.js';
 import {purchaseCalculatorButton,openPurchaseCalculator} from './purchase-calculator-ui.js';
 import {number as ownerDecimal} from './owner-path-store.js';
 const editors=new WeakMap();
-export function productPayload(projectId,values,{id=null,allowUncategorized=false}={}){
+export function productPayload(projectId,values,{id=null,allowUncategorized=false,allowZeroSale=false}={}){
  const name=String(values.name||'').trim(),barcode=String(values.barcode||'').trim(),category=String(values.category||'').trim(),unit=String(values.unit||'').trim();
  const pieces=Number(values.piecesPerUnit),sale=Number(values.salePrice),low=Number(values.lowStock||0);
  if(!name)throw new Error('أدخل اسم الصنف');
@@ -15,9 +15,9 @@ export function productPayload(projectId,values,{id=null,allowUncategorized=fals
  if(!category&&!allowUncategorized)throw new Error('أدخل تصنيف الصنف');
  if(!unit)throw new Error('أدخل وحدة الصنف');
  if(!Number.isFinite(pieces)||pieces<1)throw new Error('عدد القطع داخل الوحدة غير صحيح');
- if(!Number.isFinite(sale)||sale<=0)throw new Error('أدخل سعر البيع المتوقع');
+ if(!Number.isFinite(sale)||(allowZeroSale?sale<0:sale<=0))throw new Error('أدخل سعر البيع المتوقع');
  if(!Number.isFinite(low)||low<0)throw new Error('حد التنبيه غير صحيح');
- const pieceSalePrice=sale/pieces;if(!Number.isFinite(pieceSalePrice)||pieceSalePrice<=0)throw new Error('سعر البيع المحوّل غير صالح');
+ const pieceSalePrice=sale/pieces;if(!Number.isFinite(pieceSalePrice)||(allowZeroSale?pieceSalePrice<0:pieceSalePrice<=0))throw new Error('سعر البيع المحوّل غير صالح');
  const payload={name,barcode,category,base_unit:'قطعة',purchase_unit:unit,pieces_per_purchase_unit:pieces,default_sale_price:pieceSalePrice,low_stock_level:decimalProduct(low,pieces),notes:String(values.notes||'').trim()};
  if(!id)payload.project_id=projectId;
  return payload;
@@ -43,7 +43,7 @@ export function productEditorValues(product){
  };
 }
 
-export function openProductEditor({api,projectId,mode,product=null,rows=[],onSaved,isCurrent=()=>true,categoryOptions=[],categoryLabels={},container=null,entryMode='manual',initialBarcode='',authorizeCreate=()=>true,metadataOnly=false,saveNew,beforeWrite}){
+export function openProductEditor({api,projectId,mode,product=null,rows=[],onSaved,isCurrent=()=>true,categoryOptions=[],categoryLabels={},container=null,entryMode='manual',initialBarcode='',authorizeCreate=()=>true,metadataOnly=false,saveNew,saveMetadata,allowZeroSale=false,beforeWrite}){
  if(mode!=='owner')throw new Error('المشروع للمشاهدة فقط');
  container??=document.body;
  if(!isCurrent()||!container.isConnected)return null;
@@ -52,6 +52,7 @@ export function openProductEditor({api,projectId,mode,product=null,rows=[],onSav
  const d=document.createElement('dialog');d.className='inventory-editor';
  if(metadataOnly)d.classList.add('owner-inventory-editor');
  d.innerHTML=inventoryProductForm({editing:!!product,ownerCatalog:metadataOnly});
+ if(allowZeroSale)d.querySelector('[name="name"]').maxLength=200;
  container.append(d);editors.set(container,d);d.showModal();
  const f=d.querySelector('form'),error=f.querySelector('[role=alert]'),button=f.querySelector('button.primary');
  const current=()=>d.isConnected&&container.isConnected&&isCurrent();
@@ -112,16 +113,20 @@ export function openProductEditor({api,projectId,mode,product=null,rows=[],onSav
    values.category=selectedInventoryCategory(category);
    values.unit=selectedInventoryUnit(unit);
    assertUniqueBarcode(rows,values.barcode,product?.id);
-   const payload=productPayload(projectId,values,{id:product?.id,allowUncategorized:metadataOnly});
+   const payload=productPayload(projectId,values,{id:product?.id,allowUncategorized:metadataOnly,allowZeroSale});
    if(!product&&!authorizeCreate())return;
    saving=true;
    f.querySelector('fieldset').disabled=true;
    button.disabled=true;d.querySelector('[data-close]').disabled=true;
    if(product&&metadataOnly){
     const {name,category,notes,default_sale_price,low_stock_level}=payload;
-    await beforeWrite?.(current);
-    if(!current())return;
-    result=await api.updateProduct(product.id,{name,category,notes,default_sale_price,low_stock_level},{activeOnly:true,projectId});
+    const changes={name,category,notes,default_sale_price,low_stock_level};
+    if(saveMetadata)result=await saveMetadata(product,changes);
+    else{
+     await beforeWrite?.(current);
+     if(!current())return;
+     result=await api.updateProduct(product.id,changes,{activeOnly:true,projectId});
+    }
    }else if(product)await api.updateProduct(product.id,payload);
    else if(saveNew)result=await saveNew({...payload,id:creationId},current);
    else await api.createProduct({...payload,id:creationId});

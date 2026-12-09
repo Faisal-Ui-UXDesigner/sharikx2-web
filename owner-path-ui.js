@@ -61,6 +61,7 @@ import {debtDirectory} from './debt-directory.js';
 import {cashierActions,cashierHeading,cashierPlan,listSkeleton,primaryHeading,primaryNavigation} from './primary-page-ui.js';
 import {renderInventory} from './inventory-ui.js';
 import {createInventoryViewStore} from './inventory-view-state.js';
+import {catalogProtocols,offlineProductEdit} from './owner-offline-catalog.js';
 import {browserOffline,createOwnerOfflineTrade,offlinePaymentAmount,offlineTradeError,offlineTradeLabel,offlineTradePendingMessage} from './owner-offline-trade.js';
 import {correctionProtocols,offlinePurchaseReturnEligible,PURCHASE_RETURN,SUPPLIER_COST_DISCOUNT,supplierCostIntent,supplierCostProducts} from './owner-offline-corrections.js';
 import {offlineDebtPaymentsMarkup} from './owner-offline-debt-ui.js';
@@ -180,7 +181,7 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,offlineShell
   function pendingHistory(query='',limit=Infinity){
     const needle=query.trim().toLocaleLowerCase();
     const rows=offline.rows().filter(({action,values,recorded_at})=>!needle||[
-      offlineTradeLabel(action),values.description,values.note,values.reason,recorded_at,
+      offlineTradeLabel(action),values.metadata?.name??values.expected_metadata?.name??values.name,values.description,values.note,values.reason,recorded_at,
       ...(values.items||[]).map(item=>item.name)
     ].some(value=>String(value??'').toLocaleLowerCase().includes(needle)));
     const visible=rows.slice(0,limit);
@@ -188,7 +189,8 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,offlineShell
       const amount=action==='sale'?ownerSaleTotal(ownerSaleSubtotal(values.items),values.discount):
         action==='purchase'?ownerPurchaseBreakdown(values.items,values.fraction_settlement_version===1).total:local?.amount??offlinePaymentAmount(action,values);
       const label=values.category==='daily_wage'?'يوميات':action==='debt_action'?(values.kind==='transfer'?'نقل دين':'شطب دين'):offlineTradeLabel(action);
-      return `<article class="op-card offline-trade-operation"><div class="op-row"><b>${e(label)}</b><bdi>${action==='sale_return'?'≈ ':''}${e(m(amount))}</bdi></div>
+      return `<article class="op-card offline-trade-operation"><div class="op-row"><b>${e(label)}</b>${amount==null?'':`<bdi>${action==='sale_return'?'≈ ':''}${e(m(amount))}</bdi>`}</div>
+        ${catalogProtocols[action]?`<p>${e(values.metadata?.name??values.expected_metadata?.name??values.name)}</p>`:''}
         <div class="op-row"><small class="muted"><bdi>${e(timestamp(recorded_at))}</bdi></small>${pill('بانتظار المزامنة')}</div></article>`;
     }).join('');
     return {markup,count:visible.length,remaining:rows.length-visible.length};
@@ -450,23 +452,50 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,offlineShell
   // ---------- goods (Figma 07–10) ----------
   function dailyInventory(){
     const saved=catalog.pending();
+    const shouldQueue=()=>localMode()||offline.rows().length>0;
+    const cached=shouldQueue();
+    const supported=action=>Number(state[catalogProtocols[action].capability])===1;
+    const queueCatalog=async(action,values)=>{
+      await offline.enqueue(state,action,values);
+      say('تم حفظ الصنف بانتظار المزامنة.');
+    };
+    const onCatalogSaved=()=>{if(isCurrent()){void dailyInventory();resumeOffline();}};
+    const offlineCatalog={
+      project:offline.catalog,canCreate:supported('product_create')&&!saved.values,canEdit:supported('product_metadata'),
+      async saveMetadata(item,changes,current){
+        if(shouldQueue())return queueCatalog('product_metadata',offlineProductEdit(item,changes));
+        await beforeCatalogWrite(current);
+        if(current())return api.updateProduct(item.id,changes,{activeOnly:true,projectId:project.id});
+      },
+      async archive(item,current){
+        if(shouldQueue())return queueCatalog('product_archive',offlineProductEdit(item));
+        await beforeCatalogWrite(current);
+        if(current())return api.archiveProduct(item.id);
+      }
+    };
     frame(`${saved.values?`<section class="op-card"><b>استكمال حفظ الصنف</b><p>${e(saved.values.name)}</p><button type="button" class="primary" data-resume-inventory-product>استكمال الحفظ</button></section>`:''}<section data-daily-inventory></section>`);
     const container=app.querySelector('[data-daily-inventory]');
     const isCurrent=()=>alive()&&page==='inventory'&&container.isConnected;
-    on('[data-resume-inventory-product]',()=>run(()=>catalog.resume(isCurrent),catalogCreated));
+    const resumeButton=app.querySelector('[data-resume-inventory-product]');
+    if(resumeButton){resumeButton.disabled=cached;resumeButton.onclick=()=>run(()=>catalog.resume(isCurrent),catalogCreated);}
     return renderInventory({api,projectId:project.id,project,container,isCurrent,mode:'owner',
       headingActions:app.querySelector('[data-heading-actions]'),viewStore:inventoryView,
-      pendingPurchases:offline.pendingPurchases(),pendingPurchaseReturns:offline.pendingPurchaseReturns(),confirmedProducts:localMode()?(state.stock?.products||[]).map(row=>row.product).filter(row=>row.active!==false):undefined,
-      onSaved:()=>{if(isCurrent())dailyInventory();},onPlans:plans,ownerPathDevice:device,
-      beforeWrite:beforeCatalogWrite,onCorrect:dailyStockCorrection,
+      pendingPurchases:offline.pendingPurchases(),pendingPurchaseReturns:offline.pendingPurchaseReturns(),
+      confirmedProducts:cached?(state.stock?.products||[]).map(row=>row.product):undefined,offlineCatalog,
+      onSaved:onCatalogSaved,onPlans:plans,ownerPathDevice:device,
+      beforeWrite:beforeCatalogWrite,onCorrect:cached?undefined:dailyStockCorrection,
       saveNew:async(payload,editorCurrent)=>{
+        if(shouldQueue()){
+          await queueCatalog('product_create',{...payload,unit:payload.purchase_unit});
+          return {queued:true};
+        }
         try{return await catalog.save(payload,editorCurrent);}
         catch(error){
           if(deviceError(error)&&alive()){page='device';render();return;}
           if(isCurrent()&&catalog.pending().values?.id===payload.id){state=flow.snapshot();render();showError(friendly(error));}
           throw error;
         }
-      },onCreated:catalogCreated});
+      },onCreated:result=>result?.queued?onCatalogSaved():catalogCreated(result)});
   }
   function catalogCreated(draft){
     if(!alive()||page!=='inventory')return;

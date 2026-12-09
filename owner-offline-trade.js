@@ -5,6 +5,7 @@ import {correctionProtocols,correctionIntent,checkCorrectionConflicts,offlineCor
 import {INVOICE_DISCOUNT,invoiceAdjustmentMessage,verifyInvoiceAdjustment} from './owner-invoice-adjustment.js';
 import {purchaseAmountExceeds} from './purchase-arithmetic.js';
 import {offlinePartnerProtocols,offlinePartnerIntent,OFFLINE_SHARES,offlineSharesProtocol,offlineSharesIntent} from './owner-offline-partners.js';
+import {catalogProtocols,catalogIntent,projectOfflineCatalog} from './owner-offline-catalog.js';
 import {monthlyPlan} from './monthly-plan.js';
 import {readOwnerJournal,writeOwnerJournal} from './owner-path-storage.js';
 
@@ -15,7 +16,7 @@ const confirmedStock=row=>row.confirmation!=null||row.purchased===true;
 const isCurrentAccount=(row,id)=>row.id===id&&row.active!==false;
 const debtPayment={collect_customer:{kind:'customers',key:'customer_id'},supplier_payment:{kind:'suppliers',key:'supplier_id'}};
 const accountProtocols={account_transfer:{version:5,capability:'offline_transfers_bridge'},account_rename:{version:18,capability:'offline_account_names_bridge'}};
-const protocolFor=action=>action===OFFLINE_SHARES?offlineSharesProtocol:accountProtocols[action]??correctionProtocols[action]??offlinePartnerProtocols[action];
+const protocolFor=action=>action===OFFLINE_SHARES?offlineSharesProtocol:accountProtocols[action]??correctionProtocols[action]??offlinePartnerProtocols[action]??catalogProtocols[action];
 const outgoing=(action,values)=>action==='account_transfer'?[{account_id:values.from_account_id,amount:values.amount}]:action==='purchase'?values.payments:action==='supplier_payment'?values.sources:action==='expense'?[values]:[];
 export const offlinePaymentAmount=(action,values)=>action==='supplier_payment'?decimalSum(values.sources.map(source=>source.amount)):values.amount;
 
@@ -54,8 +55,9 @@ function reservedBalances(rows){
 
 function saleProducts(state,rows){
  const reserved=quantities(rows,'sale','quantity');
+ const archived=new Set(rows.filter(row=>row.action==='product_archive').map(row=>row.values.product_id));
  for(const [id,quantity] of quantities(rows,PURCHASE_RETURN,'quantity_pieces'))reserved.set(id,decimalSum([reserved.get(id)||0,quantity]));
- return (state.stock?.products||[]).map(row=>{
+ return (state.stock?.products||[]).filter(row=>!archived.has(row.product.id)).map(row=>{
   const item=row.product;
   if(!reserved.has(item.id))return row;
   return {...row,product:{...item,quantity_pieces:Math.max(0,decimalSum([item.quantity_pieces,-reserved.get(item.id)]))}};
@@ -125,6 +127,9 @@ export function offlineTradeError(error){
   return 'الدين المتبقي أقل من الدفعة أو مسدّد. راجع كشف الحساب قبل إعادة المحاولة.';
  if(/INVALID_SUPPLIER|INVALID_CUSTOMER|INVALID_PAYMENT_ACCOUNT|INVALID_PAYMENT_SOURCE/.test(raw))
   return 'الزبون أو المورد أو حساب الدفع غير متاح. راجع بيانات الدفعة المحفوظة.';
+ if(/PRODUCT_METADATA_CHANGED|PRODUCT_NOT_AVAILABLE/.test(raw))return 'تغيّرت بيانات الصنف أو لم يعد متاحًا. العملية محفوظة للمراجعة.';
+ if(/PRODUCT_HAS_STOCK/.test(raw))return 'ظهر رصيد لهذا الصنف على الخادم. الأرشفة محفوظة للمراجعة.';
+ if(/DUPLICATE_BARCODE|sharikx2_products.*barcode/.test(raw))return 'الباركود مسجل لصنف آخر على الخادم. الإضافة محفوظة للمراجعة.';
  if(/OFFLINE_SHARES_CHANGED/.test(raw))return 'تغيّرت نسب الربح أو قائمة الشركاء. الاتفاق محفوظ للمراجعة.';
  if(/OFFLINE_(PARTNER_(CAPITAL|LOAN|DEBT)|APPROVED_PROFIT|EXIT_BALANCE)_CHANGED/.test(raw))return 'تغيّر رصيد الشريك. الحركة محفوظة للمراجعة قبل المزامنة.';
  if(/OFFLINE_ACCOUNT_NAME_CHANGED|ACCOUNT_NAME_ALREADY_EXISTS|INVALID_ACCOUNT_NAME/.test(raw))return 'تغيّر اسم الحساب أو صار الاسم مستخدمًا. التعديل محفوظ للمراجعة.';
@@ -233,6 +238,11 @@ export function createOwnerOfflineTrade({api,project,device,storage=globalThis.l
    if(entries.length&&(action===INVOICE_DISCOUNT||entries.some(row=>row.action===INVOICE_DISCOUNT)))
     throw Error('زامن العمليات المحفوظة قبل إضافة خصم الفاتورة؛ يُرسل الخصم وحده.');
    let local;
+   if(catalogProtocols[action]){
+    values=catalogIntent(action,values,(state.stock?.products||[]).map(row=>row.product),entries,saved['draft:inventory_product']?.values);
+   }
+   if(action==='purchase'&&entries.some(row=>row.action==='product_archive'&&values.items.some(item=>item.product_id===row.values.product_id)))
+    throw Error('الصنف مؤرشف بانتظار المزامنة. راجع أصناف فاتورة الشراء.');
    if(action===OFFLINE_SHARES){
     values=offlineSharesIntent(state,values.shares);
     local={protocolVersion:Number(state.offline_account_names_bridge)===1?18:protocol.version};
@@ -316,6 +326,7 @@ export function createOwnerOfflineTrade({api,project,device,storage=globalThis.l
       receipt.receipts?.length!==payload.sales.length||!payload.sales.every((row,index)=>{
        const posted=receipt.receipts[index];
        return posted?.project_id===project&&posted.request_id===row.request_id&&posted.action===row.action&&posted.status==='confirmed'&&
+      (!row.values.product_id||!catalogProtocols[row.action]||posted.id===row.values.product_id)&&
       (row.action!==PURCHASE_RETURN||(Number(posted.return_total)===row.local.amount&&Number(posted.debt_reduction)===row.local.amount&&
        Number(posted.credit_added)===0&&Number(posted.discount_reversal)===0));
       }))throw Error('INVALID_OWNER_RECEIPT');
@@ -333,6 +344,7 @@ export function createOwnerOfflineTrade({api,project,device,storage=globalThis.l
  }
 
  return {rows,review,enqueue,sync,cacheDebts,cachedDebts,pendingDebt,cacheDetail,details,hasPending:()=>!!read().offline_trade,
+  catalog:products=>projectOfflineCatalog(products,rows()),
   products:state=>saleProducts(state,rows()),
   accounts:state=>paymentAccounts(state,rows()),
   pendingPurchases:()=>quantities(rows(),'purchase','quantity_pieces'),

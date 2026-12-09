@@ -25,15 +25,16 @@ function inventoryTableMarkup(rows,aliases,canEdit,pendingPurchases,pendingPurch
  const pendingRow=row=>[[pendingPurchases,'شراء'],[pendingPurchaseReturns,'مرتجع شراء']].map(([pending,label])=>{
   const quantity=pending?.get(row.id);
   return quantity>0?`<tr class="inventory-pending-purchase"><td colspan="${canEdit?5:4}">${label} بانتظار المزامنة: <bdi>${escape(formatQuantity.format(quantity))} ${escape(row.base_unit||row.displayUnit)}</bdi></td></tr>`:'';
- }).join('');
+ }).join('')+(row.pending_sync?`<tr class="inventory-pending-purchase"><td colspan="${canEdit?5:4}">بيانات الصنف بانتظار المزامنة</td></tr>`:'');
  return `<table class="inventory-product-table"><colgroup><col class="inventory-name"><col class="inventory-category"><col class="inventory-quantity"><col class="inventory-price">${canEdit?'<col class="inventory-edit">':''}</colgroup><thead><tr><th scope="col">الاسم</th><th scope="col">التصنيف</th><th scope="col">الكمية</th><th scope="col">سعر البيع</th>${canEdit?'<th scope="col" aria-label="تعديل"></th>':''}</tr></thead>
  <tbody>${rows.map(row=>`<tr data-inventory-row="${escape(row.id)}"><th scope="row">${canEdit?`<button type="button" data-product-id="${escape(row.id)}" title="${escape(row.name)}">${escape(row.name)}</button>`:escape(row.name)}</th><td title="${escape(label(row))}">${escape(label(row))}</td><td><bdi>${escape(formatQuantity.format(row.quantity))} ${escape(row.displayUnit)}</bdi></td><td><bdi>${escape(money(row.saleUnitPrice,4))}</bdi></td>${canEdit?`<td><button type="button" data-edit-product="${escape(row.id)}" aria-label="تعديل ${escape(row.name)}">${icon('edit',18)}</button></td>`:''}</tr>${pendingRow(row)}`).join('')}</tbody></table>`;
 }
 
 function inventoryActions(container,{onAdd,onSettings}){
- container.innerHTML=`<button type="button" data-inventory-add aria-label="إضافة صنف">${icon('plus',22)}</button><button type="button" data-category-settings aria-label="إعدادات البضاعة">${icon('settings',22)}</button>`;
- container.querySelector('[data-category-settings]').onclick=onSettings;
- container.querySelector('[data-inventory-add]').onclick=onAdd;
+ container.innerHTML=(onAdd?`<button type="button" data-inventory-add aria-label="إضافة صنف">${icon('plus',22)}</button>`:'')+
+  (onSettings?`<button type="button" data-category-settings aria-label="إعدادات البضاعة">${icon('settings',22)}</button>`:'');
+ if(onSettings)container.querySelector('[data-category-settings]').onclick=onSettings;
+ if(onAdd)container.querySelector('[data-inventory-add]').onclick=onAdd;
 }
 
 function chooseEntry(container,onSelect){
@@ -88,14 +89,18 @@ export async function renderInventory(options){
  await show(compact?'current':view.getState().tab);
 }
 
-async function renderCurrentInventory({api,projectId,project,container,isCurrent,mode,onSaved,onPlans,view,headingActions,ownerPathDevice,saveNew,onCreated,beforeWrite,onCorrect,confirmedProducts,pendingPurchases,pendingPurchaseReturns}){
+async function renderCurrentInventory({api,projectId,project,container,isCurrent,mode,onSaved,onPlans,view,headingActions,ownerPathDevice,saveNew,onCreated,beforeWrite,onCorrect,confirmedProducts,pendingPurchases,pendingPurchaseReturns,offlineCatalog}){
  const compact=!!headingActions,owner=mode==='owner',cached=Array.isArray(confirmedProducts);
  const preferences=ownerPathDevice?ownerInventoryPreferences(api,projectId,ownerPathDevice):null;
  const preferenceRead=cached?Promise.resolve(null):(preferences?preferences.load():api.financeState(projectId)).catch(error=>({error}));
- const rows=(cached?confirmedProducts:await api.allRows('products',projectId,'*',{active:'eq.true'})).map(normalizeProduct);
+ const source=cached?confirmedProducts:await api.allRows('products',projectId,'*',{active:'eq.true'});
+ const confirmedRows=source.filter(row=>row.active!==false);
+ const rows=(cached&&offlineCatalog?offlineCatalog.project(source).filter(row=>row.active!==false):confirmedRows).map(normalizeProduct);
+ const canEdit=owner&&(!cached||!!offlineCatalog?.canEdit);
+ const canAdd=owner&&(!cached||!!offlineCatalog?.canCreate);
  if(!isCurrent()||!container.isConnected)return;
  const productsById=new Map(rows.map(row=>[String(row.id),row]));
- let totals=inventorySummary(rows);
+ let totals=inventorySummary(confirmedRows);
  const cachedPopularity=readInventoryPopularity(api,projectId);
  let popularity=cachedPopularity.counts||new Map(),popularityLoaded=cachedPopularity.counts!==null,popularityCached=cachedPopularity.cached;
  let settings={customCategories:[],hiddenCategories:[],aliases:{}},financeState={};
@@ -124,7 +129,7 @@ async function renderCurrentInventory({api,projectId,project,container,isCurrent
  search.value=view.getState().query;
  let selectedCategory=view.getState().category;
  const current=()=>isCurrent()&&container.isConnected;
- const editorOptions=product=>({api,projectId,project,mode,product,rows,onSaved:product?onSaved:(onCreated??onSaved),onPlans,container,isCurrent:current,metadataOnly:!!preferences,saveNew,beforeWrite,categoryOptions:preferences?businessCategoryOptions({type:readBusinessType(projectId,browserPreferenceStorage()),products:rows,saved:settings.customCategories,hidden:settings.hiddenCategories,current:product?.category}):visibleCategories({customCategories:settings.customCategories,hiddenCategories:settings.hiddenCategories,inventoryCategories,requiredCategory:product?.category}),categoryLabels:settings.aliases});
+ const editorOptions=product=>({api,projectId,project,mode,product,rows,onSaved:product?onSaved:(onCreated??onSaved),onPlans,container,isCurrent:current,metadataOnly:!!preferences,saveNew,saveMetadata:offlineCatalog?.saveMetadata,allowZeroSale:cached&&!!product,beforeWrite,categoryOptions:preferences?businessCategoryOptions({type:readBusinessType(projectId,browserPreferenceStorage()),products:rows,saved:settings.customCategories,hidden:settings.hiddenCategories,current:product?.category}):visibleCategories({customCategories:settings.customCategories,hiddenCategories:settings.hiddenCategories,inventoryCategories,requiredCategory:product?.category}),categoryLabels:settings.aliases});
  const editProduct=product=>{if(current())return openProductEditor(editorOptions(product));};
  const openSettings=()=>openInventoryCategorySettings({api,projectId,container,isCurrent:current,inventoryCategories,mode,preferences,categoryDefaults:preferences?[]:undefined,onSaved:()=>onSaved?.()});
  const openEntry=entryMode=>{
@@ -132,7 +137,7 @@ async function renderCurrentInventory({api,projectId,project,container,isCurrent
   return openInventoryProductEntry({...editorOptions(null),entryMode});
  };
  container.querySelector('[data-category-settings]')?.addEventListener('click',openSettings);
- if(compact&&owner&&!cached)inventoryActions(headingActions,{onAdd:()=>{if(current())chooseEntry(container,openEntry);},onSettings:openSettings});
+ if(compact&&owner)inventoryActions(headingActions,{onAdd:canAdd?()=>{if(current())chooseEntry(container,openEntry);}:null,onSettings:cached?null:openSettings});
  let detailsDialog=null;
  const openDetails=async item=>{
   if(!item||!current())return;
@@ -141,7 +146,7 @@ async function renderCurrentInventory({api,projectId,project,container,isCurrent
   if(compact)dialog.className='inventory-product-detail';
   dialog.setAttribute('aria-label',item.name);
   const correction=onCorrect?'<button type="button" data-correct-product class="outline">تصحيح رصيد البداية</button>':'';
-  dialog.innerHTML=`<div class="details">${listSkeleton('جارٍ تحميل تفاصيل الصنف')}</div><div class="actions">${owner?`<button type="button" data-edit class="outline">${icon('edit',18)} تعديل البيانات</button>${correction}<button type="button" data-archive class="outline">${compact?'أرشفة الصنف':'حذف الصنف'}</button>`:''}<button type="button" data-close class="primary">إغلاق</button></div>`;
+  dialog.innerHTML=`<div class="details">${listSkeleton('جارٍ تحميل تفاصيل الصنف')}</div><div class="actions">${canEdit?`<button type="button" data-edit class="outline">${icon('edit',18)} تعديل البيانات</button>${correction}<button type="button" data-archive class="outline">${compact?'أرشفة الصنف':'حذف الصنف'}</button>`:''}<button type="button" data-close class="primary">إغلاق</button></div>`;
   container.append(dialog);dialog.showModal();
   detailsDialog=dialog;
   dialog.dataset.productDetailsId=String(item.id);
@@ -162,22 +167,31 @@ async function renderCurrentInventory({api,projectId,project,container,isCurrent
    if(!window.confirm(caption))return;
    archiving=true;
    const buttons=[...dialog.querySelectorAll('.actions button')];buttons.forEach(button=>button.disabled=true);
-   try{await beforeWrite?.(()=>current()&&dialog.isConnected);if(!current()||!dialog.isConnected)return;await api.archiveProduct(item.id);}
+   try{
+    if(offlineCatalog)await offlineCatalog.archive(item,()=>current()&&dialog.isConnected);
+    else{await beforeWrite?.(()=>current()&&dialog.isConnected);if(!current()||!dialog.isConnected)return;await api.archiveProduct(item.id);}
+   }
    catch(error){if(current()&&dialog.isConnected){showError(error.message||'تعذر حذف الصنف؛ لم تتغير بيانات المخزون');buttons.forEach(button=>button.disabled=false);}archiving=false;return;}
    dialog.remove();
    const index=rows.indexOf(item);
    if(index>=0)rows.splice(index,1);
    productsById.delete(String(item.id));
-   totals=inventorySummary(rows);
+   if(!cached)totals=inventorySummary(rows);
    if(current()){draw();onSaved?.();}
   });
+  if(cached){
+   dialog.querySelector('.details').innerHTML=`<h2>${escape(item.name)}</h2><p class="muted" dir="ltr">${escape(item.barcode??'')}</p>
+    <div class="op-row"><span>الكمية المؤكدة</span><bdi>${escape(formatQuantity.format(item.quantity))} ${escape(item.displayUnit)}</bdi></div>
+    <div class="op-row"><span>سعر البيع</span><bdi>${escape(money(item.saleUnitPrice,4))}</bdi></div>`;
+   return;
+  }
   await renderInventoryDetails({api,projectId,item,container:dialog.querySelector('.details'),isCurrent:()=>current()&&dialog.isConnected,aliases:settings.aliases,popularityCount:popularityLoaded?(popularity.get(String(item.id))||0):null,popularityCached});
  };
  const draw=()=>{
   const filtered=filterProducts(sortPinnedRows(rows,{...financeState,inventoryPinnedIds:[...pinned]}),search.value,selectedCategory),visible=visibleInventoryRows(filtered,view.getState().visibleLimit);
   renderInventorySummary(summary,totals);
   const pinState=pinOperation?.model();
-  list.innerHTML=(compact&&visible.length?inventoryTableMarkup(visible,settings.aliases,owner&&!cached,pendingPurchases,pendingPurchaseReturns):visible.map(item=>inventoryCardMarkup(item,{aliases:settings.aliases,popularity:popularityLoaded?(popularity.get(String(item.id))||0):null,pinned:pinned.has(String(item.id)),mode,pinDisabled:pinState?.busy||!!pinState?.pending})).join(''))||'<p class="muted">'+(search.value.trim()?'لا توجد أصناف مطابقة للبحث.':'لا توجد أصناف في هذا التصنيف.')+'</p>';
+  list.innerHTML=(compact&&visible.length?inventoryTableMarkup(visible,settings.aliases,canEdit,pendingPurchases,pendingPurchaseReturns):visible.map(item=>inventoryCardMarkup(item,{aliases:settings.aliases,popularity:popularityLoaded?(popularity.get(String(item.id))||0):null,pinned:pinned.has(String(item.id)),mode,pinDisabled:pinState?.busy||!!pinState?.pending})).join(''))||'<p class="muted">'+(search.value.trim()?'لا توجد أصناف مطابقة للبحث.':'لا توجد أصناف في هذا التصنيف.')+'</p>';
   if(filtered.length>visible.length){const more=document.createElement('button');more.type='button';more.className='outline';more.dataset.inventoryMore='true';more.textContent=`عرض المزيد من الأصناف (${filtered.length-visible.length})`;more.onclick=()=>{if(!current())return;const top=window.scrollY;view.dispatch({type:'more'});draw();window.scrollTo({top,behavior:'instant'});};list.append(more);}
  };
  const pinStatus=owner&&!cached?document.createElement('section'):null;
@@ -195,9 +209,9 @@ async function renderCurrentInventory({api,projectId,project,container,isCurrent
   const edit=event.target.closest('[data-edit-product]');
   if(edit&&list.contains(edit)&&owner){const item=productsById.get(edit.dataset.editProduct);if(item)editProduct(item);return;}
   const pin=event.target.closest('[data-pin-id]');
-  if(pin&&list.contains(pin)){event.preventDefault();event.stopPropagation();if(mode!=='owner'||!current()||!productsById.has(pin.dataset.pinId))return;void pinOperation.toggle(pin.dataset.pinId);return;}
+  if(pin&&list.contains(pin)){event.preventDefault();event.stopPropagation();if(mode!=='owner'||!current()||!pinOperation||!productsById.has(pin.dataset.pinId))return;void pinOperation.toggle(pin.dataset.pinId);return;}
   const target=event.target.closest('[data-product-id],[data-inventory-row]');
-  if(!cached&&target&&list.contains(target))openDetails(productsById.get(target.dataset.productId||target.dataset.inventoryRow));
+  if((!cached||canEdit)&&target&&list.contains(target))openDetails(productsById.get(target.dataset.productId||target.dataset.inventoryRow));
  });
  search.oninput=()=>{if(!current())return;view.dispatch({type:'query',value:search.value});draw();};
  search.onkeydown=event=>{if(event.key==='Enter'&&current()){event.preventDefault();search.blur();}};

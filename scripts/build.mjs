@@ -130,7 +130,7 @@ for(const file of ['sale-drafts.js','sale-drafts-ui.js'])await copyFile(file,`di
 for(const file of ['theme.js','theme-ui.js','theme-bootstrap.js'])await copyFile(file,`dist/${file}`);
 for(const file of ['inventory-history.js','inventory-history-ui.js','inventory-category.js','inventory-category-ui.js','inventory-popularity.js','inventory-pinned.js','barcode-scanner.js','debt-model.js','debt-details.js','supplier-mutation.js','partner-mutation.js','customer-mutation.js','supplier-credit.js','supplier-old-debt.js','debt-details-ui.js','debt-payment.js','debt-payment-ui.js','supplier-payment-review.js','purchase-model.js','currency.js','currency-ui.js'])await copyFile(file,`dist/${file}`);
 for(const file of ['project-session.js','owner-path-store.js','owner-path-ui.js','owner-path.css','owner-path-icons.js','owner-path-privacy.js'])await copyFile(file,`dist/${file}`);
-for(const file of ['owner-path-money.js','owner-path-storage.js','owner-offline-trade.js','owner-offline-debt-ui.js','owner-offline-corrections.js'])await copyFile(file,`dist/${file}`);
+for(const file of ['owner-path-money.js','owner-path-storage.js','owner-offline-trade.js','owner-offline-catalog.js','owner-offline-debt-ui.js','owner-offline-corrections.js'])await copyFile(file,`dist/${file}`);
 for(const file of ['owner-sale-return.js','owner-sale-return-ui.js'])await copyFile(file,`dist/${file}`);
 for(const file of ['owner-purchase.js','owner-purchase-ui.js'])await copyFile(file,`dist/${file}`);
 for(const file of ['owner-purchase-review-ui.js','product-list-ui.js','toast-ui.js'])await copyFile(file,`dist/${file}`);
