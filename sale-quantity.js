@@ -1,4 +1,4 @@
-const measured=new Set(['كغم','كيلو','كيلوغرام','kg','غرام','جرام','g','لتر','liter','litre','مل','ملل','ml']);
+const measured=new Set(['كغ','كغم','كيلو','كيلوغرام','kg','غرام','جرام','g','لتر','liter','litre','مل','ملل','ml']);
 const small=new Set(['غرام','جرام','g','مل','ملل','ml']);
 const normalize=value=>String(value??'').trim().toLowerCase();
 export function isMeasuredUnit(value){return measured.has(normalize(value));}

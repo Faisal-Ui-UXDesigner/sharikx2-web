@@ -167,6 +167,13 @@ export function createOwnerPath({api,project,device,storage=window.localStorage}
     resumeHeldSale(id){const saved=read(),rows=saved.held_sales||[],chosen=rows.find(r=>r.id===id);if(!chosen)return;saved.held_sales=rows.filter(r=>r.id!==id);
       if(saved['draft:cart']?.items?.length)saved.held_sales.push({id:uuid(),cart:saved['draft:cart'],payment:saved['draft:payment']||{}});
       saved['draft:cart']=chosen.cart;saved['draft:payment']=chosen.payment;write(saved);},
+    resumeLatestHeldSaleIfIdle(){
+      const saved=read(),held=saved.held_sales||[];
+      if(saved['draft:cart']?.items?.length||!held.length)return false;
+      const latest=held.pop();
+      saved.held_sales=held;saved['draft:cart']=latest.cart;saved['draft:payment']=latest.payment;
+      write(saved);return true;
+    },
     deleteHeldSale(id){const saved=read();saved.held_sales=(saved.held_sales||[]).filter(r=>r.id!==id);write(saved);},
   };
 }

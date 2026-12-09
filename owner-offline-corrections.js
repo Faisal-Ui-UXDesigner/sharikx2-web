@@ -1,6 +1,6 @@
 import {decimalProduct,decimalSum} from './decimal-sum.js';
-import {ownerReturnModel,ownerReturnValues} from './owner-sale-return.js';
-import {returnCeilingRefund,returnRawTotals} from './return-arithmetic.js';
+import {ownerReturnModel,ownerReturnValues,ownerReturnPreview} from './owner-sale-return.js';
+import {returnCeilingRefund} from './return-arithmetic.js';
 import {roundedDecimalDisplay} from './money-display.js';
 import {INVOICE_DISCOUNT,invoiceAdjustmentDraft} from './owner-invoice-adjustment.js';
 import {purchaseReturnSnapshot,purchaseReturnDraft} from './purchase-return.js';
@@ -81,7 +81,7 @@ export function correctionIntent(action,values,{state,products,accounts,basis,de
   const wire=ownerReturnValues(model,values.items,values.account_id,accounts,values.reason);
   const prices=new Map(model.items.map(row=>[row.id,row.unit_price]));
   const items=wire.items.map(row=>({quantity:row.quantity,unit_price:prices.get(row.sale_item_id)}));
-  const amount=returnRawTotals(items,model.total).refund,reserve=model.unpaid?0:returnCeilingRefund(items);
+  const amount=ownerReturnPreview(model,wire.items).refund,reserve=model.unpaid?0:returnCeilingRefund(items);
   return {wire,local:{customer_id:basis.customer_id,amount,reserve}};
  }
  if(action==='debt_action'){

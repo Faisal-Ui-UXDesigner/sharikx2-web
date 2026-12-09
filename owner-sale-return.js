@@ -1,5 +1,5 @@
 import {returnItems,returnTotals,unpaidCreditSale,canReturnSale,stepReturnQuantity} from './return.js';
-import {returnNumber} from './return-arithmetic.js';
+import {returnNumber,returnNetTotals} from './return-arithmetic.js';
 
 export function ownerReturnQuantity(raw){
  const value=String(raw).trim().replace(/[٠-٩]/g,d=>String(d.charCodeAt(0)-1632)).replace(/[۰-۹]/g,d=>String(d.charCodeAt(0)-1776)).replace('٫','.');
@@ -17,7 +17,7 @@ export function ownerReturnModel(sale,projectId,saleId){
  }
  // Missing paid/debt values must not silently classify a sale as paid.
  returnNumber(sale.paid_amount);returnNumber(sale.debt_amount);
- return {saleId:sale.id,total:returnNumber(sale.total),unpaid:unpaidCreditSale(sale),items:returnItems(sale).map(item=>({...item,name:item.product_name||item.name||'صنف'}))};
+ return {saleId:sale.id,total:returnNumber(sale.total),unpaid:unpaidCreditSale(sale),sale,items:returnItems(sale).map(item=>({...item,name:item.product_name||item.name||'صنف'}))};
 }
 export function ownerReturnValues(model,selection,accountId,accounts,reason=''){
  const known=new Map(model.items.map(item=>[item.id,item])),seen=new Set();
@@ -30,4 +30,5 @@ export function ownerReturnValues(model,selection,accountId,accounts,reason=''){
  if(!model.unpaid&&!accounts.some(account=>account.id===accountId))throw Error('اختر حساب رد المبلغ');
  return {sale_id:model.saleId,items,account_id:model.unpaid?'':accountId,reason:String(reason).trim()};
 }
+export const ownerReturnPreview=(model,selection)=>returnNetTotals(model.sale,model.items,selection);
 export {returnTotals as ownerReturnTotals,stepReturnQuantity as ownerReturnStep};

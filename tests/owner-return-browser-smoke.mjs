@@ -35,7 +35,7 @@ try{for(const engine of ['edge','webkit']){
   await input.fill('0.506');assert.match(await sheet.locator('[data-sheet-error]').innerText(),/أكثر من المتاح/);assert.equal(await sheet.locator('[data-return-refund]').innerText(),'—');
   await input.fill('0');await sheet.locator('[data-return-step="1"]').click();assert.equal(await input.inputValue(),'0.505');
   await sheet.locator('[data-return-step="-1"]').click();assert.equal(await input.inputValue(),'0');
-  await sheet.locator('[data-return-all]').click();assert.equal(await input.inputValue(),'0.505');assert.match(await sheet.locator('[data-return-refund]').innerText(),/0\.51/);assert.match(await sheet.locator('[data-return-after]').innerText(),/4\.51/);
+  await sheet.locator('[data-return-all]').click();assert.equal(await input.inputValue(),'0.505');assert.match(await sheet.locator('[data-return-refund]').innerText(),/0\.51/);assert.match(await sheet.locator('[data-return-after]').innerText(),/4\.5/);
   for(const mode of ['light','dark']){await page.evaluate(mode=>theme.set(mode),mode);for(const width of [320,390,1440]){await page.setViewportSize({width,height:844});assert.equal(await sheet.evaluate(node=>node.scrollWidth>node.clientWidth),false);}}
   await sheet.locator('[name=reason]').fill(' سبب محفوظ ');
   await sheet.locator('[data-sheet-action="0"]').click();await sheet.waitFor({state:'detached'});await page.locator('[data-owner-history] input').waitFor();

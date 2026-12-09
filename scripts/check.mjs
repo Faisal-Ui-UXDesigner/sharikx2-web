@@ -23,6 +23,7 @@ run(['tests/daily-amendments-browser-smoke.mjs']);
 run(['tests/owner-accounts-browser-smoke.mjs']);
 run(['tests/owner-history-browser-smoke.mjs']);
 run(['tests/owner-return-browser-smoke.mjs']);
+run(['tests/owner-sale-parity-browser-smoke.mjs']);
 run(['tests/owner-purchase-browser-smoke.mjs']);
 run(['tests/owner-suppliers-browser-smoke.mjs']);
 run(['tests/subscription-details-browser-smoke.mjs']);

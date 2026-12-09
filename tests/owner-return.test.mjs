@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {ownerReturnModel,ownerReturnValues,ownerReturnTotals,ownerReturnStep,ownerReturnQuantity} from '../owner-sale-return.js';
+import {ownerReturnModel,ownerReturnValues,ownerReturnTotals,ownerReturnStep,ownerReturnQuantity,ownerReturnPreview} from '../owner-sale-return.js';
 import {historyFixture,projectId} from './owner-history-fixture.mjs';
 const sale=()=>historyFixture().detail;
 const model=()=>ownerReturnModel(sale(),projectId,'sale-0');
@@ -40,4 +40,16 @@ test('return model blocks terminal status, foreign scope, missing amounts and co
 test('preparing and selecting return leaves source sale immutable',()=>{
  const value=sale(),before=JSON.stringify(value),m=ownerReturnModel(value,projectId,value.id);
  ownerReturnValues(m,[{sale_item_id:'si',quantity:0.505}],'cash',[{id:'cash'}]);assert.equal(JSON.stringify(value),before);
+});
+test('discounted partial returns floor cumulative entitlement and the final return pays the remaining amount',()=>{
+ const value={...sale(),total:'9',discount:'2',returns:[],items:[{id:'line',quantity:'3',unit_sale_price:'4',line_discount:'3'}]};
+ const selection=quantity=>[{sale_item_id:'line',quantity}];
+ const preview=qty=>ownerReturnPreview(ownerReturnModel(value,projectId,value.id),selection(qty));
+ assert.deepEqual(preview(1),{refund:3,remaining:6});
+ value.total='6';value.returns=[{total:3,items:selection(1)}];
+ assert.deepEqual(preview(1),{refund:3,remaining:3});
+ assert.deepEqual(preview(2),{refund:6,remaining:0});
+ value.total='1';value.discount='11';value.returns=[];
+ assert.deepEqual(preview(1),{refund:0,remaining:1});
+ assert.deepEqual(preview(3),{refund:1,remaining:0});
 });

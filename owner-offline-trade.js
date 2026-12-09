@@ -1,5 +1,5 @@
 import {decimalSum} from './decimal-sum.js';
-import {ownerSaleSubtotal,ownerSaleTotal} from './owner-path-money.js';
+import {ownerSaleSubtotal,ownerSaleTotal,ownerSalePayment} from './owner-path-money.js';
 import {normalizeDebtSnapshot} from './debt-model.js';
 import {correctionProtocols,correctionIntent,checkCorrectionConflicts,offlineCorrectionParties,PURCHASE_RETURN} from './owner-offline-corrections.js';
 import {INVOICE_DISCOUNT,invoiceAdjustmentMessage,verifyInvoiceAdjustment} from './owner-invoice-adjustment.js';
@@ -88,8 +88,13 @@ function checkSale(state,rows,values){
    throw Error('راجع سلة المبيعة. الكمية تتجاوز الرصيد المؤكد المتاح بعد العمليات المعلّقة.');
   ids.add(item.product_id);
  }
- if(!positive(ownerSaleTotal(ownerSaleSubtotal(values.items),values.discount)))throw Error('مجموع المبيعة يجب أن يكون أكبر من صفر.');
- if(values.customer_id&&!state.operating_customers?.some(customer=>customer.id===values.customer_id))throw Error('بيانات هذا الزبون غير متاحة دون اتصال.');
+ const total=ownerSaleTotal(ownerSaleSubtotal(values.items),values.discount);
+ if(!positive(total))throw Error('مجموع المبيعة يجب أن يكون أكبر من صفر.');
+ if(values.payments){
+  if(Number(state.payment_composition_bridge)!==1)throw Error('الدفع المقسّم يحتاج تحديث خدمة المشروع.');
+  ownerSalePayment(total,values.payments,values.customer_id,state.money?.accounts||[]);
+ }else if(values.as_debt&&!values.customer_id)throw Error('اختر الزبون للمبيعة على الحساب.');
+ if(values.customer_id&&!state.operating_customers?.some(customer=>customer.id===values.customer_id&&customer.active!==false))throw Error('بيانات هذا الزبون غير متاحة دون اتصال.');
  const idsToCheck=values.payments?.map(row=>row.account_id)??(values.as_debt?[]:[values.account_id]);
  if(idsToCheck.some(id=>!state.money?.accounts?.some(row=>isCurrentAccount(row,id))))throw Error('حساب الدفع غير متاح.');
 }

@@ -4,7 +4,7 @@ import {saleLineTotal,saleUnitPrice} from './sale-pricing.js';
 
 export function measuredPriceTitle(unit){
  const key=String(unit??'').trim().toLowerCase();
- if(['كغم','كيلو','كيلوغرام','kg'].includes(key))return 'سعر الكيلو';
+ if(['كغ','كغم','كيلو','كيلوغرام','kg'].includes(key))return 'سعر الكيلو';
  if(['غرام','جرام','g'].includes(key))return 'سعر الغرام';
  if(['لتر','liter','litre'].includes(key))return 'سعر اللتر';
  if(['مل','ملل','ml'].includes(key))return 'سعر المل';
