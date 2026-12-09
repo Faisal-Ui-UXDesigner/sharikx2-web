@@ -4,20 +4,23 @@ import {normalizeDebtSnapshot} from './debt-model.js';
 import {correctionProtocols,correctionIntent,checkCorrectionConflicts,offlineCorrectionParties,PURCHASE_RETURN} from './owner-offline-corrections.js';
 import {INVOICE_DISCOUNT,invoiceAdjustmentMessage,verifyInvoiceAdjustment} from './owner-invoice-adjustment.js';
 import {purchaseAmountExceeds} from './purchase-arithmetic.js';
+import {offlinePartnerProtocols,offlinePartnerIntent,OFFLINE_SHARES,offlineSharesProtocol,offlineSharesIntent} from './owner-offline-partners.js';
 import {monthlyPlan} from './monthly-plan.js';
 import {readOwnerJournal,writeOwnerJournal} from './owner-path-storage.js';
 
-const labels={sale:'مبيعة',purchase:'فاتورة شراء',expense:'مصروف',collect_customer:'تحصيل دفعة من زبون',supplier_payment:'دفعة للمورد',sale_return:'مرتجع مبيعة',debt_action:'شطب أو نقل دين',purchase_return:'مرتجع شراء',supplier_invoice_discount:'خصم فاتورة شراء',supplier_cost_discount:'خصم تكلفة البضاعة'};
+const labels={sale:'مبيعة',purchase:'فاتورة شراء',expense:'مصروف',collect_customer:'تحصيل دفعة من زبون',supplier_payment:'دفعة للمورد',sale_return:'مرتجع مبيعة',debt_action:'شطب أو نقل دين',purchase_return:'مرتجع شراء',supplier_invoice_discount:'خصم فاتورة شراء',supplier_cost_discount:'خصم تكلفة البضاعة',account_transfer:'تحويل بين الحسابات',account_rename:'تعديل اسم حساب'};
 export const offlineTradePendingMessage='زامن العمليات المحفوظة أولاً قبل تسجيل عملية جديدة عبر الخادم.';
 const positive=value=>Number.isFinite(Number(value))&&Number(value)>0;
 const confirmedStock=row=>row.confirmation!=null||row.purchased===true;
 const isCurrentAccount=(row,id)=>row.id===id&&row.active!==false;
 const debtPayment={collect_customer:{kind:'customers',key:'customer_id'},supplier_payment:{kind:'suppliers',key:'supplier_id'}};
-const outgoing=(action,values)=>action==='purchase'?values.payments:action==='supplier_payment'?values.sources:action==='expense'?[values]:[];
+const accountProtocols={account_transfer:{version:5,capability:'offline_transfers_bridge'},account_rename:{version:18,capability:'offline_account_names_bridge'}};
+const protocolFor=action=>action===OFFLINE_SHARES?offlineSharesProtocol:accountProtocols[action]??correctionProtocols[action]??offlinePartnerProtocols[action];
+const outgoing=(action,values)=>action==='account_transfer'?[{account_id:values.from_account_id,amount:values.amount}]:action==='purchase'?values.payments:action==='supplier_payment'?values.sources:action==='expense'?[values]:[];
 export const offlinePaymentAmount=(action,values)=>action==='supplier_payment'?decimalSum(values.sources.map(source=>source.amount)):values.amount;
 
 
-export const offlineTradeLabel=action=>labels[action];
+export const offlineTradeLabel=action=>labels[action]??protocolFor(action)?.label;
 export const browserOffline=()=>globalThis.navigator?.onLine===false;
 
 export function ownerSessionActor(api){
@@ -38,10 +41,12 @@ function quantities(rows,action,field){
  return totals;
 }
 
+const reservedPayments=(action,values,local)=>positive(local?.reserve)?[{account_id:values.account_id,amount:local.reserve}]:outgoing(action,values);
+
 function reservedBalances(rows){
  const totals=new Map();
  for(const {action,values,local} of rows){
-  const payments=action==='sale_return'&&positive(local?.reserve)?[{account_id:values.account_id,amount:local.reserve}]:outgoing(action,values);
+  const payments=reservedPayments(action,values,local);
   for(const {account_id,amount} of payments)totals.set(account_id,decimalSum([totals.get(account_id)||0,amount]));
  }
  return totals;
@@ -88,7 +93,7 @@ function checkSale(state,rows,values){
 
 function checkOutgoing(state,rows,values,action,local){
  const accounts=paymentAccounts(state,rows);
- const payments=action==='sale_return'&&positive(local?.reserve)?[{account_id:values.account_id,amount:local.reserve}]:outgoing(action,values),seen=new Set();
+ const payments=reservedPayments(action,values,local),seen=new Set();
  for(const payment of payments){
   if(seen.has(payment.account_id))throw Error('راجع حسابات الدفع. الحساب مكرر.');
   seen.add(payment.account_id);
@@ -120,6 +125,9 @@ export function offlineTradeError(error){
   return 'الدين المتبقي أقل من الدفعة أو مسدّد. راجع كشف الحساب قبل إعادة المحاولة.';
  if(/INVALID_SUPPLIER|INVALID_CUSTOMER|INVALID_PAYMENT_ACCOUNT|INVALID_PAYMENT_SOURCE/.test(raw))
   return 'الزبون أو المورد أو حساب الدفع غير متاح. راجع بيانات الدفعة المحفوظة.';
+ if(/OFFLINE_SHARES_CHANGED/.test(raw))return 'تغيّرت نسب الربح أو قائمة الشركاء. الاتفاق محفوظ للمراجعة.';
+ if(/OFFLINE_(PARTNER_(CAPITAL|LOAN|DEBT)|APPROVED_PROFIT|EXIT_BALANCE)_CHANGED/.test(raw))return 'تغيّر رصيد الشريك. الحركة محفوظة للمراجعة قبل المزامنة.';
+ if(/OFFLINE_ACCOUNT_NAME_CHANGED|ACCOUNT_NAME_ALREADY_EXISTS|INVALID_ACCOUNT_NAME/.test(raw))return 'تغيّر اسم الحساب أو صار الاسم مستخدمًا. التعديل محفوظ للمراجعة.';
  if(/OFFLINE_SUPPLIER_DISCOUNT_(CHANGED|CHECKPOINT)/.test(raw))
   return 'تغيّر دين المورد أو تكلفة الأصناف. خصم التكلفة محفوظ للمراجعة ولم يُعتمد.';
  if(/OFFLINE_CONTEXT_CHANGED|REQUEST_CHANGED/.test(raw))return 'تغيّرت بيانات المحل أثناء الانقطاع. العمليات محفوظة محليًا وتحتاج مراجعة قبل المزامنة.';
@@ -210,7 +218,7 @@ export function createOwnerOfflineTrade({api,project,device,storage=globalThis.l
     throw Error('اتصل بالإنترنت مرة لتحديث بيانات هذا المحل قبل الحفظ دون اتصال.');
    if(action==='expense'&&Number(state.offline_catalog_expenses_bridge)!==1)throw Error('تسجيل المصروف دون اتصال يحتاج تحديث الخادم.');
    if(action==='sale'&&Number(state.offline_sales_bridge)!==1)throw Error('البيع دون اتصال يحتاج تحديث الخادم.');
-   if(!labels[action])throw Error('هذه العملية تحتاج اتصالًا بالخادم.');
+   if(!offlineTradeLabel(action))throw Error('هذه العملية تحتاج اتصالًا بالخادم.');
    const anchor=anchorOf(state,actor);
    const batch=saved.offline_trade??{device,payload:{...anchor,request_id:crypto.randomUUID(),sales:[]}};
    if(!scoped(batch)||batch.sealed||Object.entries(anchor).some(([name,value])=>value!==batch.payload[name]))throw Error(offlineTradePendingMessage);
@@ -219,12 +227,40 @@ export function createOwnerOfflineTrade({api,project,device,storage=globalThis.l
    if(action==='purchase'&&!saved['draft:purchase']?.items?.length)
     throw Error('تغيّرت مسودة فاتورة الشراء. افتح الفاتورة وراجعها.');
    const entries=batch.payload.sales;
-   const protocol=correctionProtocols[action];
+   if(entries.some(row=>row.action===OFFLINE_SHARES))throw Error('زامن اتفاق نسب الربح المحفوظ قبل تسجيل عمليات جديدة.');
+   const protocol=protocolFor(action);
    if(protocol&&Number(state[protocol.capability])!==1)throw Error('هذه الحركة تحتاج اتصالًا بالخادم.');
    if(entries.length&&(action===INVOICE_DISCOUNT||entries.some(row=>row.action===INVOICE_DISCOUNT)))
     throw Error('زامن العمليات المحفوظة قبل إضافة خصم الفاتورة؛ يُرسل الخصم وحده.');
    let local;
-   if(protocol){
+   if(action===OFFLINE_SHARES){
+    values=offlineSharesIntent(state,values.shares);
+    local={protocolVersion:Number(state.offline_account_names_bridge)===1?18:protocol.version};
+   }
+   if(accountProtocols[action]){
+    if(storage.getItem(`sharikx2-pending-transfer:${project}`)!==null)throw Error('تحقق من التحويل السابق قبل حفظ حركة جديدة.');
+    const accounts=state.money?.accounts||[];
+    if(action==='account_transfer'){
+     if(values.from_account_id===values.to_account_id||!accounts.some(row=>isCurrentAccount(row,values.to_account_id))||
+        !/^\d+(?:\.\d{1,2})?$/.test(String(values.amount))||Number(values.amount)>=1e12)
+      throw Error('راجع الحساب المستلِم ومبلغ التحويل.');
+    }else{
+     const account=accounts.find(row=>isCurrentAccount(row,values.account_id)),name=String(values.name??'').trim();
+     if(!account||account.name!==values.expected_name)throw Error('اسم الحساب تغيّر. حدّث القائمة وراجع الاسم.');
+     if(!name||[...name].length>60||name===account.name)throw Error('اكتب اسمًا مختلفًا من 1 إلى 60 حرفًا.');
+     const renames=entries.filter(row=>row.action==='account_rename');
+     if(renames.some(row=>row.values.account_id===account.id))throw Error('في تعديل محفوظ لهذا الحساب بانتظار المزامنة.');
+     const otherNames=[...accounts.filter(row=>row.id!==account.id&&row.active!==false).map(row=>row.name),...renames.map(row=>row.values.name)];
+     if(otherNames.some(other=>String(other).toLowerCase()===name.toLowerCase()))throw Error('اسم الحساب مستخدم مسبقًا.');
+     values={account_id:account.id,expected_name:account.name,name};
+    }
+   }
+   if(offlinePartnerProtocols[action]){
+    const intent=offlinePartnerIntent(state,entries,action,values);
+    values=intent.wire;
+    local={...intent.local,protocolVersion:Number(state.offline_account_names_bridge)===1?18:protocol.version};
+   }
+   if(correctionProtocols[action]){
     const cached=saved.offline_debts;
     const debts=cached?.device===device&&Object.entries(anchor).every(([key,value])=>cached.anchor[key]===value)?cached.snapshot:null;
     const intent=correctionIntent(action,values,{state,basis,products:saleProducts(state,entries),accounts:paymentAccounts(state,entries),debts});
@@ -258,7 +294,7 @@ export function createOwnerOfflineTrade({api,project,device,storage=globalThis.l
    const {payload}=batch;
    if(!batch.sealed){
     batch.sealed=true;
-    const version=Math.max(1,...payload.sales.map(row=>correctionProtocols[row.action]?.version??(row.action==='expense'?2:1)));
+    const version=Math.max(1,...payload.sales.map(row=>row.local?.protocolVersion??protocolFor(row.action)?.version??(row.action==='expense'?2:1)));
     batch.action=version===1?'offline_operations':`offline_operations_v${version}`;
     write(saved);
    }
@@ -266,7 +302,7 @@ export function createOwnerOfflineTrade({api,project,device,storage=globalThis.l
    try{
     receipt=await api.rpc('sharikx2_owner_path_v1',{p_project:project,p_device:device,p_action:batch.action,p_payload:{...payload,sales:payload.sales.map(({local,...row})=>row)}});
    }catch(error){
-    if(error?.status===400&&payload.sales.some(row=>debtPayment[row.action]||correctionProtocols[row.action])){
+    if(error?.status===400&&payload.sales.some(row=>debtPayment[row.action]||protocolFor(row.action))){
      const latest=read();
      if(latest.offline_trade?.payload.request_id===payload.request_id){
       latest.offline_trade.review=offlineTradeError(error);

@@ -1,3 +1,4 @@
+import {partnerExitDraft,matchingPartnerExitDraft} from './owner-offline-partners.js';
 import {browserOffline,offlineTradePendingMessage,ownerSessionActor} from './owner-offline-trade.js';
 import {verifyInvoiceAdjustment,invoiceAdjustmentRejected} from './owner-invoice-adjustment.js';
 import {amendmentRejected} from './owner-amendment.js';
@@ -47,11 +48,18 @@ export function createOwnerPath({api,project,device,storage=window.localStorage}
   function snapshot(){if(!state)throw new Error('STATE_REQUIRED');const result=structuredClone(state),saved=read();if(saved.pending)result.pending=saved.pending;return result;}
   async function load(){state=await contacts(scoped(await call('state',{}),project));const saved=read();saved.cached=state;saved.cachedDevice=device;write(saved);return snapshot();}
   function draft(name,value){const saved=read();if(value===undefined)return structuredClone(saved[`draft:${name}`]||{});saved[`draft:${name}`]=value;write(saved);}
+  function exitDraftField(partner){
+    const actor=ownerSessionActor(api);
+    if(!actor||state?.offline_actor_id!==actor||!partner||!device)return '';
+    return `draft:partner_exit:${actor}:${device}:${partner}`;
+  }
   function accept(saved,request,receipt){
     scoped(receipt,project);
     if(receipt.request_id!==request||receipt.status!=='confirmed')throw new Error('نتيجة الطلب غير مؤكدة. تحقق منها قبل المتابعة.');
     verifyInvoiceAdjustment(saved.pending,receipt);
     const financeValues=saved.pending?.action==='prepare_finance'?saved.pending.payload?.values:null;
+    const exitDraft=saved.pending?.exitDraft;
+    if(receipt.kind==='exit'&&exitDraft&&JSON.stringify(saved[exitDraft.field])===exitDraft.snapshot)delete saved[exitDraft.field];
     saved.receipt=receipt;delete saved.pending;
     if(receipt.action==='sale'){saved['draft:cart']={items:[]};delete saved['draft:payment'];}
     if(receipt.action==='purchase')delete saved['draft:purchase'];
@@ -88,7 +96,13 @@ export function createOwnerPath({api,project,device,storage=window.localStorage}
     if(saved.offline_trade)throw new Error(offlineTradePendingMessage);
     if(browserOffline()||api.config?.publicKey==='')throw new Error('هذه العملية تحتاج اتصالًا بالخادم.');
     payload=structuredClone(payload);payload.revision=state.revision;payload.request_id=uuid();
-    saved.pending={action,payload,device};write(saved); // stored BEFORE dispatch
+    saved.pending={action,payload,device};
+    const values=action==='prepare_finance'?payload.values:null;
+    if(values?.kind==='exit'){
+      const field=exitDraftField(values.partner_id);
+      if(field&&matchingPartnerExitDraft(saved[field],values))saved.pending.exitDraft={field,snapshot:JSON.stringify(saved[field])};
+    }
+    write(saved); // stored BEFORE dispatch
     return send(saved.pending);
   }
   async function resolve(kind){
@@ -108,6 +122,17 @@ export function createOwnerPath({api,project,device,storage=window.localStorage}
   }
   return {
     load,snapshot,draft,
+    canSaveExitDraft:partner=>!!exitDraftField(partner),
+    exitDraft(partner){const field=exitDraftField(partner);return field?structuredClone(read()[field]??null):null;},
+    saveExitDraft(partner,shares){
+      const field=exitDraftField(partner);
+      if(!field)throw Error('افتح المحل بالإنترنت لتحديث بيانات المالك قبل حفظ المسودة.');
+      const saved=read();
+      if(saved.pending)throw Error('تحقق من الطلب السابق قبل تعديل المسودة.');
+      saved[field]=partnerExitDraft(state,partner,shares);
+      write(saved);
+      return structuredClone(saved[field]);
+    },
     cached(){state=scoped(read().cached,project);return {...snapshot(),local_only:true};},
     offlineCached(){
       const {cached,cachedDevice}=read(),actor=ownerSessionActor(api);

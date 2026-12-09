@@ -20,7 +20,7 @@ const formula=[
  ['inventory','قيمة البضاعة','+'],['suppliers','ديون الموردين','−']
 ];
 const formulaMarkup=()=>`<div class="account-formula" role="group" aria-label="مكوّنات صافي قيمة المشروع">${formula.map(([section,label,sign])=>`${sign?`<span aria-hidden="true">${sign}</span>`:''}<button type="button" data-account-section-link="${section}">${label}</button>`).join('')}</div>`;
-export async function renderOwnerAccounts({container,api,project,state,isCurrent=()=>true,onApprove,onHistory,onCustomers,onSuppliers,onManage,onTransfer,onEditAccount}){
+export async function renderOwnerAccounts({container,api,project,state,isCurrent=()=>true,onApprove,onHistory,onCustomers,onSuppliers,onManage,onTransfer,onEditAccount,localMode=false,pendingAccounts}){
  const token=Symbol();versions.set(container,token);
  const current=()=>container.isConnected&&versions.get(container)===token&&isCurrent();if(!current())return;
  try{
@@ -28,8 +28,9 @@ export async function renderOwnerAccounts({container,api,project,state,isCurrent
   const s=state.profit?.summary;
   if(!s){container.innerHTML='<p class="muted">أرقام الحسابات تظهر بعد تجهيز محلك.</p>';return;}
   if(!Array.isArray(s.accounts))throw Error('بيانات الحسابات غير مكتملة');
+  const pendingNames=new Map((pendingAccounts||[]).filter(row=>row.action==='account_rename').map(row=>[row.values.account_id,row.values.name]));
   const approval=ownerApprovalAvailability(state);
-  const ready=approval.available;
+  const ready=approval.available&&!localMode;
   const day=palestineDate(),from=day.slice(0,8)+'01';
   let saleValue=s.inventory_sale_value??null;
   if(saleValue===null&&Array.isArray(state.stock?.products))try{saleValue=decimalSum(state.stock.products.map(({product})=>decimalProduct(product.quantity_pieces,product.default_sale_price)));}catch{}
@@ -45,7 +46,7 @@ export async function renderOwnerAccounts({container,api,project,state,isCurrent
      <h2>السيولة</h2>
      <div class="op-row owner-liquidity-total"><span class="muted">إجمالي السيولة</span><strong>${escape(amount(s.liquidity))}</strong></div>
      <div class="owner-liquidity-list">${s.accounts.map(account=>`<article class="owner-liquidity-entry">
-       <button type="button" class="owner-liquidity-row" data-account-statement="${escape(account.id)}" aria-label="حركات حساب ${escape(account.name)}"><b>${escape(account.name)}</b><span class="${Number(account.balance)<0?'negative':''}">الرصيد الحالي: <bdi>${escape(amount(account.balance))}</bdi></span></button>
+       <button type="button" class="owner-liquidity-row" data-account-statement="${escape(account.id)}" aria-label="حركات حساب ${escape(account.name)}"><b>${escape(account.name)}</b><span class="${Number(account.balance)<0?'negative':''}">الرصيد الحالي: <bdi>${escape(amount(account.balance))}</bdi></span>${pendingNames.has(account.id)?`<small class="muted">اسم بانتظار المزامنة: ${escape(pendingNames.get(account.id))}</small>`:''} </button>
        <div class="owner-liquidity-actions">${onEditAccount?`<button type="button" class="outline" data-owner-edit-account="${escape(account.id)}" aria-label="تعديل اسم ${escape(account.name)}">${icon('edit',20)}</button>`:''}
        ${onTransfer&&s.accounts.length>1?`<button type="button" class="outline" data-owner-transfer="${escape(account.id)}" aria-label="تحويل من ${escape(account.name)}">${icon('transfer',20)}</button>`:''}</div></article>`).join('')}</div>
      <div class="owner-liquidity-footer">${onManage?'<button type="button" class="outline" data-owner-manage-accounts>إدارة حسابات الدفع</button>':''}
@@ -65,11 +66,16 @@ export async function renderOwnerAccounts({container,api,project,state,isCurrent
   container.querySelector('[data-owner-manage-accounts]')?.addEventListener('click',()=>{if(current())onManage?.();});
   container.querySelectorAll('[data-owner-transfer]').forEach(button=>button.onclick=()=>{if(current())onTransfer?.(button.dataset.ownerTransfer);});
   container.querySelectorAll('[data-owner-edit-account]').forEach(button=>button.onclick=()=>{if(current())onEditAccount?.(button.dataset.ownerEditAccount);});
-  const showStatement=accountId=>{if(current())openOwnerAccountStatement({owner:container,api,project,state,accountId,isCurrent:current});};
+  const showStatement=accountId=>{if(current())openOwnerAccountStatement({owner:container,api,project,state,accountId,isCurrent:current,localMode,pendingAccounts});};
   container.querySelector('[data-owner-statement]').onclick=()=>showStatement('');
   container.querySelectorAll('[data-account-statement]').forEach(button=>button.onclick=()=>showStatement(button.dataset.accountStatement));
   const daily=container.querySelector('[data-owner-daily]'),monthly=container.querySelector('[data-owner-month]');
   try{
+   if(localMode){
+    daily.innerHTML='<h2>ملخص اليوم</h2><p class="muted">اتصل بالإنترنت لتحديث ملخص اليوم.</p>';
+    monthly.innerHTML='<h2>الأرباح والخسائر للشهر الحالي</h2><p class="muted">اتصل بالإنترنت لتحميل ملخص الشهر.</p>';
+    return;
+   }
    // Share the six native reads across daily and monthly summaries.
    const entries=await Promise.all(REPORT_SOURCE.map(async([key,table,select])=>[key,await api.allRows(table,project.id,select)]));
    if(!current())return;
@@ -81,7 +87,7 @@ export async function renderOwnerAccounts({container,api,project,state,isCurrent
    daily.innerHTML='<h2>ملخص اليوم</h2><p role="alert"></p><p class="muted small">ربح اليوم غير متاح؛ لا نعتبر المبيعات ناقص المصاريف ربحًا دون تكلفة البضاعة والمرتجعات.</p><button class="outline" data-retry-owner-daily>إعادة تحميل ملخص اليوم</button>';
    monthly.innerHTML='<h2>الأرباح والخسائر للشهر الحالي</h2><p class="muted">ملخص الشهر غير متاح حاليًا.</p>';
    daily.querySelector('[role=alert]').textContent=error?.message||'تعذر تحميل ملخص اليوم';
-   daily.querySelector('button').onclick=()=>{if(current())void renderOwnerAccounts({container,api,project,state,isCurrent,onApprove,onHistory,onCustomers,onSuppliers,onManage,onTransfer,onEditAccount});};
+   daily.querySelector('button').onclick=()=>{if(current())void renderOwnerAccounts({container,api,project,state,isCurrent,onApprove,onHistory,onCustomers,onSuppliers,onManage,onTransfer,onEditAccount,localMode,pendingAccounts});};
   }}
  }catch(error){if(current()){container.innerHTML='<p role="alert"></p>';container.querySelector('p').textContent=error.message||'تعذر قراءة الحسابات';}}
 }

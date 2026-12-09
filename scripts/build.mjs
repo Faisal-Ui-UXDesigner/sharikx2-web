@@ -19,7 +19,7 @@ for(const file of ['project-notifications.js','project-notifications-ui.js'])awa
 for(const file of ['project-notification-state.js','project-notification-bell.js'])await copyFile(file,`dist/${file}`);
 await copyFile('app-shell-layout.js','dist/app-shell-layout.js');
 for(const file of ['primary-page-ui.js','owner-inventory-preferences.js','owner-sale-picker-ui.js'])await copyFile(file,`dist/${file}`);
-for(const file of ['project-phone.js','owner-partners-ui.js','owner-partner-movements.js','owner-approval-availability.js'])await copyFile(file,`dist/${file}`);
+for(const file of ['project-phone.js','owner-partners-ui.js','owner-partner-movements.js','owner-offline-partners.js','owner-approval-availability.js'])await copyFile(file,`dist/${file}`);
 for(const file of ['owner-account-statement.js','owner-account-statement-ui.js'])await copyFile(file,`dist/${file}`);
 for(const file of ['owner-account-manager.js','owner-account-manager-ui.js'])await copyFile(file,`dist/${file}`);
 for(const file of ['shop-business-type.js','shop-business-type-ui.js'])await copyFile(file,`dist/${file}`);

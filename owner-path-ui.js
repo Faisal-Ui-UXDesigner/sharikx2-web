@@ -39,9 +39,11 @@ import {openProjectNotifications} from './project-notifications-ui.js';
 import {subscriptionNotice,notificationSignature} from './project-notifications.js';
 import {ownerSaleSubtotal,ownerSaleTotal} from './owner-path-money.js';
 import {decimalSum} from './decimal-sum.js';
+import {transferValues} from './owner-account-manager.js';
 import {openOwnerAccountManager} from './owner-account-manager-ui.js';
 import {renderOwnerAccounts} from './owner-accounts-ui.js';
 import {ownerPartnersMarkup,renderOwnerPartnerHistory} from './owner-partners-ui.js';
+import {offlinePartnerProtocols,offlinePartnerSupported,offlineWithdrawalSettlement,partnerExitDraft,OFFLINE_SHARES,offlineSharesSupported,offlineSharesIntent} from './owner-offline-partners.js';
 import {movementGroups,movements,approvedWithdrawal,exitBalance,partnerMovementValues,partnerMovementReview} from './owner-partner-movements.js';
 import {mountApprovalLedger} from './owner-approval-ledger-ui.js';
 import {openOwnerApprovals} from './owner-approval-ui.js';
@@ -140,7 +142,7 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,offlineShell
   const go=target=>{page=target;closeSheet();render();window.scrollTo(0,0);resumeOffline();};
   const post=(action,values,target)=>run(()=>flow.command(action,values),()=>{say('تم الحفظ');reload(target);});
 
-  const syncPages=()=>['cashier','history','inventory','customers','suppliers','accounts','profits','reports'].includes(page);
+  const syncPages=()=>['cashier','history','inventory','customers','suppliers','accounts','profits','statement','reports'].includes(page);
   function resumeOffline(){
     if(!alive()||busy||browserOffline()||document.visibilityState==='hidden'||app.querySelector('dialog[open]')||!syncPages())return;
     if(offlineShell){window.location.reload();return;}
@@ -233,7 +235,9 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,offlineShell
     if(page==='statement'){
       const name=(state?.profit?.partners||[]).find(person=>person.id===selectedPartner)?.name||
         (state?.partners||[]).find(person=>person.id===selectedPartner)?.name||'حساب الشريك';
-      const actions=canMovePartners()&&activePartner(selectedPartner)?`<button type="button" class="outline partner-movement-shortcut" data-move="${e(selectedPartner)}">${icon('wallet')}<span>تسجيل حركة</span></button><button type="button" class="op-icon" data-partner-more aria-label="خيارات الشريك">${icon('more')}</button>`:'';
+      const active=activePartner(selectedPartner);
+      const actions=(active&&canRecordPartnerMovement()?`<button type="button" class="outline partner-movement-shortcut" data-move="${e(selectedPartner)}">${icon('wallet')}<span>تسجيل حركة</span></button>`:'')+
+        (canReviewExit(selectedPartner)?`<button type="button" class="op-icon" data-partner-more aria-label="خيارات الشريك">${icon('more')}</button>`:'');
       return `<header class="op-head partner-statement-heading"><button type="button" class="op-icon" data-back aria-label="الرجوع للشركاء">${icon('back')}</button><h1 class="primary-page-title">${e(name)}</h1>${actions}</header>`;
     }
     if(primaryPage())return primaryHeading(page==='inventory'?'البضاعة الحالية':title(),'op-head');
@@ -859,9 +863,13 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,offlineShell
   // ---------- partners profit, accounts, history (Figma 34–36) ----------
   const activePartners=()=>(state.profit?.partners||[]).filter(person=>!person.exited);
   const activePartner=id=>activePartners().find(person=>person.id===id);
-  const canMovePartners=()=>state.finance_bridge===1&&state.opening_locked&&!state.local_only;
+  const canMovePartners=()=>state?.finance_bridge===1&&state.opening_locked&&!state.local_only&&!localMode();
+  const canRecordPartnerMovement=()=>canMovePartners()||Object.keys(offlinePartnerProtocols).some(kind=>offlinePartnerSupported(state,kind));
+  const canReviewExit=id=>!!activePartner(id)&&activePartners().length>1&&
+    (canMovePartners()||localMode()&&state.opening_locked===true&&flow.canSaveExitDraft(id));
   function profits(partnerId){
-    frame(ownerPartnersMarkup(state,partnerId,partnerExpanded,partnerId?{}:flow.draft('partner_entry')));
+    const exitDrafts=new Map(activePartners().filter(person=>canReviewExit(person.id)&&flow.exitDraft(person.id)).map(person=>[person.id,true]));
+    frame(ownerPartnersMarkup(state,partnerId,partnerExpanded,partnerId?{}:flow.draft('partner_entry'),localMode(),exitDrafts));
     const actions=app.querySelector('[data-heading-actions]');
     if(actions)actions.innerHTML=`<button type="button" class="op-icon" data-add-partner aria-label="إضافة شريك">${icon('plus')}</button><button type="button" class="op-icon" data-exit-menu aria-label="خيارات الشركاء">${icon('more')}</button>`;
     on('[data-add-partner]',()=>canMovePartners()?startPartnerEntry():say('ثبّت أرقام البداية واتصل بالإنترنت لإضافة شريك.'));
@@ -873,15 +881,16 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,offlineShell
     on('[data-exit-menu]',()=>sheet('خيارات الشركاء','',[
       ['مشاركة الحسابات',()=>openShare('profits')],['إخراج شريك',()=>{
         closeSheet();
-        if(!canMovePartners())return say('ثبّت أرقام البداية واتصل بالإنترنت لمراجعة خروج الشريك.');
         if(activePartners().length<2)return say('لا يمكن إخراج آخر شريك في المحل');
-        sheet('إخراج شريك','<p>اختر الشريك لمراجعة استحقاق الخروج.</p>',activePartners().map(person=>[person.name,()=>shareAgreement(person.id)]));
+        const people=activePartners().filter(person=>canReviewExit(person.id));
+        if(!people.length)return say('ثبّت أرقام البداية وحدّث بيانات المحل لفتح مسودة الخروج.');
+        sheet('إخراج شريك','<p>اختر الشريك لمراجعة خروجه.</p>',people.map(person=>[person.name,()=>shareAgreement(person.id)]));
       }],['رجوع',closeSheet]
     ]));
     on('[data-expand-partner]',()=>{partnerExpanded=!partnerExpanded;render();app.querySelector('[data-expand-partner]')?.focus({preventScroll:true});});
     const history=app.querySelector('[data-partner-history]');
     if(history)renderOwnerPartnerHistory(history,state,{
-      partnerId,onAmend:event=>{if(!busy&&!state.pending)openPartnerAmendment({event,sheet,error:sheetError,submit:values=>run(()=>flow.command('partner_movement_amendment',values),()=>{closeSheet();say('تم حفظ تعديل الحركة');reload('statement');})});},
+      partnerId,offline:localMode(),pending:offline.rows(),review:offline.review(),onAmend:event=>{if(!busy&&!state.pending)openPartnerAmendment({event,sheet,error:sheetError,submit:values=>run(()=>flow.command('partner_movement_amendment',values),()=>{closeSheet();say('تم حفظ تعديل الحركة');reload('statement');})});},
       filter:partnerId?'all':partnerHistoryFilter,onFilter:value=>{if(!partnerId)partnerHistoryFilter=value;},
       onExitPayment:id=>{if(!busy)exitPayment(id);},
       onExitedStatement:id=>{if(!busy){selectedPartner=id;partnerExpanded=false;go('statement');}}
@@ -897,6 +906,7 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,offlineShell
     on('[data-shares]',()=>shareAgreement(null));
     on('[data-retained-terms]',retainedTerms);
     on('[data-exit]',node=>shareAgreement(node.dataset.exit));
+    on('[data-resume-exit]',node=>shareAgreement(node.dataset.resumeExit));
     on('[data-exit-pay]',node=>{if(!node.closest('[data-partner-history]'))exitPayment(node.dataset.exitPay);});
   }
   function startPartnerEntry(){
@@ -945,19 +955,19 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,offlineShell
   }
   function partnerMovement(id){
     const partner=activePartner(id);
-    if(!partner||!canMovePartners())return;
+    if(!partner||!canRecordPartnerMovement())return;
     const available=approvedWithdrawal(partner);
     const groups=Number(partner.debt)>0?[...movementGroups,['دين الخسارة',['loss_debt_repayment']]]:movementGroups;
     const d=sheet('تسجيل حركة — '+partner.name,groups.map(([title,kinds])=>`<section class="op-card partner-movement-group"><h3>${title}</h3>${kinds.map(kind=>{
       const action=movements[kind],withdrawal=kind==='profit_withdrawal';
-      return `<button type="button" class="outline" data-partner-movement="${kind}" ${withdrawal&&!available?'disabled':''}><b>${action.title}</b><small>${withdrawal?'المتاح للسحب '+m(available):action.description}</small></button>`;
+      return `<button type="button" class="outline" data-partner-movement="${kind}" ${withdrawal&&!available||localMode()&&!offlinePartnerSupported(state,kind)?'disabled':''}><b>${action.title}</b><small>${withdrawal?'المتاح للسحب '+m(available):action.description}</small></button>`;
     }).join('')}</section>`).join(''),[['رجوع',closeSheet]]);
     d.querySelectorAll('[data-partner-movement]').forEach(button=>button.onclick=()=>{if(!busy)partnerMovementForm(id,button.dataset.partnerMovement);});
   }
   function partnerMovementForm(id,kind,exit){
     const action=movements[kind],partner=exit?{id,name:(state.partners||[]).find(row=>row.id===id)?.name||exit.name||'الشريك'}:activePartner(id);
-    if(!partner||!canMovePartners())return;
-    const available=accounts(),remaining=exitBalance(exit);
+    if(!partner||!canRecordPartnerMovement())return;
+    const available=accounts().filter(row=>row.active!==false),remaining=exitBalance(exit);
     if(exit&&!remaining)return;
     if(kind==='profit_withdrawal'&&!approvedWithdrawal(partner))return;
     const balance=exit?Math.abs(remaining):kind==='profit_withdrawal'?approvedWithdrawal(partner):partner[action.field];
@@ -965,13 +975,28 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,offlineShell
     const incoming=exit?remaining<0:action.incoming;
     const title=exit?(incoming?'تحصيل من رصيد الخروج':'دفعة رصيد الخروج'):action.title;
     const draftKey=`partner_movement:${kind}:${id}`,saved=flow.draft(draftKey);
+    const queued=()=>localMode()||offline.hasPending()&&offlinePartnerSupported(state,kind);
+    const settlement=kind==='profit_withdrawal'&&offlineWithdrawalSettlement(state);
     sheet(title+' — '+partner.name,`<div class="transaction-fields"><section class="op-card"><div class="op-row"><span>${label}</span><b>${m(balance)}</b></div>${action?`<p class="muted small">${action.description}</p>`:''}</section>
-      <fieldset class="transaction-account-options"><legend>${incoming?'الإيداع في':'الدفع من'}</legend>${available.map(account=>`<label class="choice"><input type="radio" name="account" value="${e(account.id)}" ${account.id===(saved.accountId||defaultAccount()?.id)?'checked':''}><span>${e(account.name)}</span></label>`).join('')}</fieldset>${field('amount','المبلغ',saved.raw||'','₪')}</div>`,
+      <fieldset class="transaction-account-options"><legend>${incoming?'الإيداع في':'الدفع من'}</legend>${available.map(account=>`<label class="choice"><input type="radio" name="account" value="${e(account.id)}" ${account.id===(saved.accountId||defaultAccount()?.id)?'checked':''}><span>${e(account.name)}${queued()&&!incoming&&account.balance!=null?` · المتاح ${e(m(account.balance))}`:''}</span></label>`).join('')}</fieldset>${field('amount','المبلغ',saved.raw||'','₪')}</div>`,
       [['مراجعة الحركة',d=>{
         try{
           const accountId=d.querySelector('[name=account]:checked')?.value,raw=d.querySelector('[name=amount]').value;
           const result=partnerMovementValues({kind,partner,accounts:available,accountId,raw,exit});
-          flow.draft(draftKey,{accountId,raw});prepareFinance(result.values,result.action);
+          flow.draft(draftKey,{accountId,raw});
+          if(queued()){
+            if(!offlinePartnerSupported(state,kind))throw Error('حُفظت المدخلات كمسودة. هذه الحركة تحتاج اتصالًا بالخادم.');
+            const amount=Number(result.values.amount),cash=settlement?Math.floor(amount):amount,back=page;
+            sheet('مراجعة الحركة',`<section class="op-card"><b>${e(title)} · ${e(partner.name)}</b><bdi>${e(m(amount))}</bdi>
+              <p>${e(available.find(account=>account.id===accountId)?.name||'')}</p>
+              ${settlement?`<small>المدفوع ${e(m(cash))} · الكسور المتروكة للمحل ${e(m(decimalSum([amount,-cash])))}</small>`:''}
+              <p class="muted small">${incoming?'المبلغ الداخل يصبح متاحًا بعد المزامنة.':'يُحجز المبلغ المدفوع من الحساب عند الحفظ.'}</p></section>`,
+              [['حفظ بانتظار المزامنة',()=>run(()=>offline.enqueue(state,kind,result.values,{[draftKey]:{}}),()=>{
+                closeSheet();say('حُفظت حركة الشريك بانتظار المزامنة.');go(back);
+              })],['رجوع للتعديل',()=>partnerMovementForm(id,kind,exit)]]);
+            return;
+          }
+          prepareFinance(result.values,result.action);
         }catch(error){sheetError(d,error.message);}
       }],['رجوع',()=>{if(exit)closeSheet();else partnerMovement(id);}]]);
   }
@@ -1005,7 +1030,7 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,offlineShell
       <section class="op-card approval-review-card"><h3>${movement.action.balance}</h3>${line('قبل الحركة',movement.before)}${movement.blocked?'<p class="op-warn">المبلغ يتجاوز الرصيد المتاح لهذه الحركة.</p>':line('بعد الحركة',movement.after)}</section>`;
     }else if(kind==='exit'||kind==='shares'){
       const entitlement=preview.exit_entitlement;
-      body=`<h2>${kind==='exit'?'مراجعة خروج الشريك':'مراجعة نسب الربح'}</h2>${kind==='exit'?`<section class="op-card approval-review-card"><h3>${e(name(values.partner_id))}</h3>${line('استحقاق الخروج',entitlement)}<p class="muted small">تُسجَّل الدفعة الفعلية لاحقًا من حساب الشريك السابق.</p></section>`:''}
+      body=`<h2>${kind==='exit'?'مراجعة خروج الشريك':'مراجعة نسب الربح'}</h2>${kind==='exit'?`<section class="op-card approval-review-card"><h3>${e(name(values.partner_id))}</h3>${line(Number(entitlement)<0?'استحقاق للمحل على الشريك':'استحقاق الخروج للشريك',entitlement==null?null:Math.abs(Number(entitlement)))}<p class="muted small">تُسجَّل الدفعة الفعلية لاحقًا من حساب الشريك السابق.</p></section>`:''}
       <section class="op-card approval-review-card"><h3>نسب الربح بعد الاتفاق</h3>${(values.shares||[]).map(partner=>`<div class="op-row"><span>${e(name(partner.id))}</span><b><bdi>${e(partner.share)}%</bdi></b></div>`).join('')}</section>`;
     }else if(kind==='exit_payment'){
       const remaining=exitBalance(state.profit?.exit_balances?.find(exit=>exit.partner_id===values.partner_id));
@@ -1042,9 +1067,21 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,offlineShell
   }
   function manageAccounts(initialView='list',accountId=''){
     if(busy)return;
-    const fromPage=page;
-    openOwnerAccountManager({owner:app,api,project,initialView,accountId,isCurrent:()=>alive()&&page===fromPage&&!busy,
-      beforeWrite:async()=>{requireOnlineWrite();const fresh=await guardedLoad();requireOnlineWrite();if(!alive()||page!==fromPage)throw Error('تغيّرت الصفحة؛ لم يُرسل تعديل الحساب');state=fresh;},onSaved:()=>reload(fromPage)});
+    const fromPage=page,local=localMode();
+    const editableAccounts=()=>accounts().filter(row=>row.active!==false).map(row=>({...row,balance:row.balance??decimalSum([row.opening_balance,row.movement_net])}));
+    const offlineManager=local?{
+      canRename:Number(state.offline_account_names_bridge)===1,
+      canTransfer:Number(state.offline_transfers_bridge)===1,
+      load:async()=>editableAccounts(),
+      pending:()=>null,
+      rename:(id,name)=>offline.enqueue(state,'account_rename',{account_id:id,expected_name:accountName(id),name}),
+      transfer:values=>{
+        const payload=transferValues(project.id,editableAccounts(),values);
+        return offline.enqueue(state,'account_transfer',{from_account_id:payload.p_from_account_id,to_account_id:payload.p_to_account_id,amount:payload.p_amount,note:payload.p_note});
+      }
+    }:undefined;
+    openOwnerAccountManager({owner:app,api,project,initialView,accountId,offline:offlineManager,isCurrent:()=>alive()&&page===fromPage&&!busy,
+      beforeWrite:async()=>{requireOnlineWrite();const fresh=await guardedLoad();requireOnlineWrite();if(!alive()||page!==fromPage)throw Error('تغيّرت الصفحة؛ لم يُرسل تعديل الحساب');state=fresh;},onSaved:()=>{if(local){say('حُفظت الحركة بانتظار المزامنة.');render();resumeOffline();}else reload(fromPage);}});
   }
   function accountsPage(){
     frame('<section class="owner-accounts" data-owner-accounts></section>');
@@ -1052,8 +1089,10 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,offlineShell
       isCurrent:()=>alive()&&page==='accounts'&&!busy,
       onApprove:()=>prepareFinance({},'approve'),
       onHistory:()=>openOwnerApprovals({api,owner:app,state,project,isCurrent:()=>alive()&&page==='accounts'}),
-      onManage:localMode()?undefined:manageAccounts,onEditAccount:localMode()?undefined:id=>manageAccounts('edit',id),
-      onTransfer:!localMode()&&api.config?.transfers?id=>manageAccounts('transfer',id):undefined,
+      localMode:localMode(),pendingAccounts:offline.rows().filter(row=>['account_transfer','account_rename'].includes(row.action)),
+      onManage:!localMode()||Number(state.offline_account_names_bridge)===1||Number(state.offline_transfers_bridge)===1?manageAccounts:undefined,
+      onEditAccount:!localMode()||Number(state.offline_account_names_bridge)===1?id=>manageAccounts('edit',id):undefined,
+      onTransfer:(localMode()?Number(state.offline_transfers_bridge)===1:api.config?.transfers)?id=>manageAccounts('transfer',id):undefined,
       onCustomers:()=>openDebts('customers'),onSuppliers:()=>openDebts('suppliers')});
   }
   function history(){
@@ -1284,7 +1323,7 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,offlineShell
     const customer=kind==='customer';
     sheet(customer?'زبون جديد':'مورد جديد',`${field('name','الاسم','')}${field('phone','رقم الجوال','','','dir="ltr" inputmode="tel" placeholder="05xxxxxxxx"')}`,
       [['حفظ',d=>{const id=crypto.randomUUID(),value={id,name:d.querySelector('[name=name]').value,phone:d.querySelector('[name=phone]').value};
-        run(()=>customer?api.createCustomer(project.id,value):api.createSupplier(project.id,value),async()=>{closeSheet();say('تم الحفظ');state=await flow.load();await created?.(id);if(page==='sale'||page==='purchase')render();});}],['رجوع',closeSheet]]);
+        run(()=>{requireOnlineWrite();return customer?api.createCustomer(project.id,value):api.createSupplier(project.id,value);},async()=>{closeSheet();say('تم الحفظ');state=await flow.load();await created?.(id);if(page==='sale'||page==='purchase')render();});}],['رجوع',closeSheet]]);
   }
   function splitPayment(subtotal){
     const pay=flow.draft('payment'),old=new Map((pay.payments||[]).map(x=>[x.account_id,x.amount]));
@@ -1317,12 +1356,31 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,offlineShell
   }
   function shareAgreement(exiting){
     const people=activePartners().filter(p=>p.id!==exiting);
-    if(!canMovePartners()||!people.length||exiting&&!activePartner(exiting))return showError('لا يمكن مراجعة الاتفاق أو إخراج آخر شريك.');
+    const queueShares=()=>!exiting&&offlineSharesSupported(state)&&(localMode()||offline.hasPending());
+    if(!people.length||(exiting?!canReviewExit(exiting):!canMovePartners()&&!queueShares()))return showError('لا يمكن مراجعة الاتفاق أو إخراج آخر شريك.');
     const sole=!!exiting&&people.length===1;
-    sheet(exiting?'نسب الباقين بعد خروج الشريك':'اتفاق نسب الربح',`<p class="muted">النسب الجديدة للعمليات القادمة.</p><div class="transaction-fields">${people.map(p=>`<section class="op-card">${sole?`<div class="op-row"><b>${e(p.name)}</b><bdi>100%</bdi></div>`:field(`share-${p.id}`,p.name,exiting?'':p.share,'%')}</section>`).join('')}</div>`,
-      [['مراجعة',d=>{let shares;try{shares=people.map(p=>({id:p.id,share:sole?'100':number(d.querySelector(`[name="share-${CSS.escape(p.id)}"]`).value,4,'101')}));if(!setupTotalMatches(shares,'share','100'))throw new Error();}
+    const savedShares=new Map((exiting?flow.exitDraft(exiting)?.shares??[]:[]).map(row=>[row.id,row.share]));
+    const saveOnly=()=>!!exiting&&(localMode()||offline.hasPending());
+    sheet(exiting?'نسب الباقين بعد خروج الشريك':'اتفاق نسب الربح',`<p class="muted">النسب الجديدة للعمليات القادمة.</p>${exiting?'<p class="muted small">تراجع استحقاق الخروج من الخادم قبل الاعتماد. تسجيل أي دفعة يتم لاحقًا من حساب الشريك السابق.</p>':''}${queueShares()?'<p class="op-warn small">يُحفظ الاتفاق بعد العمليات المعلّقة. يلزم مزامنته قبل تسجيل حركات جديدة.</p>':''}<div class="transaction-fields">${people.map(p=>`<section class="op-card">${sole?`<div class="op-row"><b>${e(p.name)}</b><bdi>100%</bdi></div>`:field(`share-${p.id}`,p.name,exiting?savedShares.get(p.id)??'':p.share,'%')}</section>`).join('')}</div>`,
+      [[saveOnly()?'حفظ مسودة الخروج':queueShares()?'حفظ الاتفاق للمزامنة':'مراجعة',d=>{let shares;try{shares=people.map(p=>({id:p.id,share:sole?'100':number(d.querySelector(`[name="share-${CSS.escape(p.id)}"]`).value,4,'101')}));if(!setupTotalMatches(shares,'share','100'))throw new Error();}
         catch{return sheetError(d,'أكمل النسب لكل الشركاء الباقين، ومجموعها 100%');}
-        const v={shares};if(exiting)v.partner_id=exiting;prepareFinance(v,exiting?'exit':'shares');}],['رجوع',closeSheet]]);
+        if(queueShares()){
+          try{offlineSharesIntent(state,shares);}catch(error){return sheetError(d,error.message);}
+          return run(()=>offline.enqueue(state,OFFLINE_SHARES,{shares}),()=>{
+            closeSheet();say('حُفظ اتفاق النسب بانتظار المزامنة.');go('profits');
+          });
+        }
+        if(!exiting)return prepareFinance({shares},'shares');
+        let values;
+        try{values=flow.canSaveExitDraft(exiting)?flow.saveExitDraft(exiting,shares):partnerExitDraft(state,exiting,shares);}
+        catch(error){return sheetError(d,error.message);}
+        if(saveOnly()){
+          closeSheet();say('حُفظت مسودة الخروج على هذا الجهاز.');go('profits');return;
+        }
+        run(async()=>{
+          state=await guardedLoad();requireOnlineWrite();
+          return flow.command('prepare_finance',{...partnerExitDraft(state,exiting,values.shares),kind:'exit'});
+        },()=>{closeSheet();state=flow.snapshot();render();});}],['رجوع',closeSheet]]);
   }
   function exitPayment(partnerId){
     const exit=state.profit?.exit_balances?.find(row=>row.partner_id===partnerId);
