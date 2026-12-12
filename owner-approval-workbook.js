@@ -1,9 +1,8 @@
-import {approvalDetails,approvalNumber} from './owner-approval-history.js';
-import {writeApprovalXlsx} from './approval-xlsx.js';
+import {approvalDetails,approvalNumber,APPROVAL_RESULT_FIELDS,APPROVAL_PARTNER_RESULT_FIELDS} from './owner-approval-history.js';
+import {escapeWorkbookXml as xml,writeApprovalXlsx} from './approval-xlsx.js';
 import {auditInstant} from './date-display.js';
 import {palestineDate} from './financial.js';
 
-const xml=value=>String(value??'').replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g,'�').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
 const text=value=>({value,type:'String'}),numeric=value=>({value:approvalNumber(value),type:'Number'});
 const pair=(label,value)=>[text(label),text(value)];
 const rows=value=>{if(!Array.isArray(value))throw Error('تفاصيل التصدير المحفوظة غير مكتملة');return value;};
@@ -65,19 +64,22 @@ export function ownerApprovalWorkbook(event,options){
 
 export function ownerApprovalResultWorkbook(event,{projectId,currency,projectName}){
  const {saved,sheets,details}=approvalSheets(event,{projectId,currency});
- const {result,export_data:source}=saved.snapshot;
+ const {export_data:source}=saved.snapshot;
  const unknown='غير محفوظ';
  const summary=[
   [text('نتيجة الفترة'),text('اعتماد الحسابات')],
   pair('المحل',projectName||unknown),pair('العملة',currency),
   pair('الفترة من',source?source.previous_cutoff_at??'من بداية التسجيل':unknown),
   pair('الفترة حتى',details.cutoff??unknown),pair('تاريخ الاعتماد',details.at),
-  ...[['gross_profit','صافي نتيجة الفترة'],['retained_change','حصة المحل من نتيجة الفترة'],['reserved_profit','الأرباح المحجوزة'],['retained','حصة المحل المتجمعة'],['net_value','صافي قيمة المشروع عند الاعتماد']].map(([key,label])=>[text(label),result[key]==null?text(unknown):numeric(result[key])])
+  ...APPROVAL_RESULT_FIELDS.map(([key,label])=>[text(label),details.result[key]==null?text(unknown):numeric(details.result[key])])
  ];
- const keys=['profit_change','prior_profit','capital','loan_payable','cash_debt','loss_debt','reserved_profit'];
  const partners=[
-  ['الشريك','تغيّر ربحه المعتمد','الأرباح المعتمدة غير المسحوبة','رأس المال','له على المحل','دين نقدي','دين الخسارة','الربح المحجوز'].map(text),
-  ...details.partners.map((partner,index)=>[text(partner.name),...keys.map(key=>result.partners[index][key]==null?text(unknown):numeric(result.partners[index][key]))])
+  [text('الشريك'),...APPROVAL_PARTNER_RESULT_FIELDS.map(([,label])=>text(label)),text('نسبة الربح (%)')],
+  ...details.partners.map(partner=>[
+   text(partner.name),
+   ...APPROVAL_PARTNER_RESULT_FIELDS.map(([key])=>partner.result[key]==null?text(unknown):numeric(partner.result[key])),
+   partner.share==null?text(unknown):numeric(partner.share)
+  ])
  ];
  const resultSheets=[{name:'نتيجة الفترة',rows:summary},{name:'حسابات الشركاء',rows:partners},...sheets.slice(3)];
  const name=String(projectName??'').replace(/[\\/:*?"<>|\x00-\x1f]/g,' ').trim();

@@ -1,6 +1,6 @@
 import {escape,timestamp,money} from './ui.js';
 import {currencySymbol} from './currency.js';
-import {ownerApprovalHistory,ownerApprovalText} from './owner-approval-history.js';
+import {APPROVAL_PARTNER_RESULT_FIELDS,APPROVAL_RESULT_FIELDS,ownerApprovalHistory,ownerApprovalText} from './owner-approval-history.js';
 import {mountApprovalLedger} from './owner-approval-ledger-ui.js';
 import {ownerApprovalWorkbook,ownerApprovalResultWorkbook} from './owner-approval-workbook.js';
 
@@ -26,10 +26,11 @@ export function openOwnerApprovals({api,owner,state,project,isCurrent=()=>true,r
    return;
   }
   const row=(label,value)=>`<div class="op-row"><span>${escape(label)}</span><b>${escape(value)}</b></div>`;
-  const {result,export_data:source}=selected.event.snapshot;
+  const {export_data:source}=selected.event.snapshot;
+  const amounts=(fields,saved)=>fields.map(([key,label])=>row(label,saved[key]==null?'غير محفوظ':money(saved[key],2))).join('');
   body.innerHTML=`<section class="op-card"><h3>بيانات الاعتماد</h3>${row('تاريخ الاعتماد',timestamp(selected.at))}${source?row('بداية الفترة',source.previous_cutoff_at?timestamp(source.previous_cutoff_at):'من بداية التسجيل'):''}${row('الحسابات حتى',selected.cutoff===null?'غير محفوظ':timestamp(selected.cutoff))}</section>
-   <section class="op-card"><h3>نتيجة الفترة</h3>${row('صافي النتيجة',result.gross_profit==null?'غير محفوظ':money(result.gross_profit,2))}${result.retained_change==null?'':row('حصة المحل من نتيجة الفترة',money(result.retained_change,2))}${selected.retained===null?'':row('حصة المحل المتجمعة',money(selected.retained,2))}</section>
-   ${selected.partners.map(partner=>`<section class="op-card"><h3>${escape(partner.name)}</h3>${partner.values.map(value=>row(value.label,money(value.amount,2))).join('')}</section>`).join('')}<p class="muted small">الأرصدة كما كانت وقت الاعتماد.</p>${source?'<h3>سجل الحركات المحفوظ</h3><p class="muted small">المبالغ من لقطة الاعتماد. فتح العملية يعرض سجلها الحالي.</p><div data-approved-ledger></div>':''}`;
+   <section class="op-card"><h3>نتيجة الفترة</h3>${amounts(APPROVAL_RESULT_FIELDS,selected.result)}</section>
+   ${selected.partners.map(partner=>`<section class="op-card"><h3>${escape(partner.name)}</h3>${amounts(APPROVAL_PARTNER_RESULT_FIELDS,partner.result)}${row('نسبة الربح',partner.share==null?'غير محفوظ':partner.share+'%')}</section>`).join('')}<p class="muted small">الأرصدة كما كانت وقت الاعتماد.</p>${source?'<h3>سجل الحركات المحفوظ</h3><p class="muted small">المبالغ من لقطة الاعتماد. فتح العملية يعرض سجلها الحالي.</p><div data-approved-ledger></div>':''}`;
   mountApprovalLedger({api,host:body.querySelector('[data-approved-ledger]'),owner:dialog,projectId:project.id,source,isCurrent:current});
   actions.innerHTML='<button type="button" class="primary" data-export-result>حفظ ملف Excel</button><button type="button" class="outline" data-share-file hidden>مشاركة ملف Excel</button><button type="button" class="outline" data-share-approval>مشاركة الملخص</button><button type="button" class="outline" data-export-approval>حفظ نسخة التدقيق</button><button type="button" class="outline" data-approval-back>الرجوع للسجل</button>';
   actions.querySelector('[data-approval-back]').onclick=()=>{if(current()&&!busy){selected=null;draw();}};
@@ -62,7 +63,7 @@ export function openOwnerApprovals({api,owner,state,project,isCurrent=()=>true,r
    if(!current()||busy)return;busy=true;error('');
    const button=actions.querySelector('[data-share-approval]');button.disabled=true;
    try{
-    const text=ownerApprovalText(selected,currencySymbol(project.currency));
+    const text=ownerApprovalText(selected,currencySymbol(project.currency),project.name);
     if(typeof navigator.share==='function')await navigator.share({title:'اعتماد حسابات الفترة',text});
     else if(navigator.clipboard?.writeText){await navigator.clipboard.writeText(text);if(current())error('تم نسخ التقرير للمشاركة.');}
     else throw Error('المشاركة غير متاحة في هذا المتصفح؛ يمكنك تنزيل ملف Excel.');

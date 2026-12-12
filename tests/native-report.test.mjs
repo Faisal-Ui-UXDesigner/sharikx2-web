@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {nativeReportMetrics,reportExportText,reportWorkbook} from '../native-report-export.js';
 import assert from 'node:assert/strict';
 import {nativeReport,loadNativeReport,NATIVE_REPORT_FILTERS} from '../native-report.js';
 import {nativeReportState,reportPreset} from '../native-report-state.js';
@@ -69,4 +70,27 @@ test('operation links retain the parent record and exact return across report fi
  assert.deepEqual(refs('ديون الزبائن').get('return:r'),{kind:'sales',id:'s',returnId:'r'});
  assert.deepEqual(refs('ديون الموردين').get('debt_purchase_returns:pr'),{kind:'purchases',id:'p',returnId:'pr'});
  assert.equal(refs('ديون الزبائن').get('customer_collections:collection'),undefined);
+});
+
+test('report Excel and sharing use the selected confirmed metrics and full filtered ledger',()=>{
+ const report={
+  period:{from:'2026-11-01',to:'2026-11-06',range:true},filter:'صافي الربح',
+  summary:{sales:11.125,cost:12,expenses:0,wages:0,writeoffs:0,supplierDiscounts:0,net:-0.875},
+  rows:Array.from({length:51},(_,index)=>({
+   at:'2026-11-04 10:00',title:index===50?'=عمل <51>':'مبيعة',amount:11.125,impact:-0.875,kind:'المبيعات'
+  }))
+ };
+ const project={name:'المحل',currency:'JOD'};
+ assert.equal(nativeReportMetrics(report).at(-1).value,-0.875);
+ const file=reportWorkbook(report,project);
+ const xml=Buffer.concat(file.content.map(part=>Buffer.from(part))).toString('utf8');
+ assert.equal(file.filename,'SharikX2-report-2026-11-01-2026-11-06.xlsx');
+ assert.match(xml,/>JOD</);
+ assert.match(xml,/<v>-0\.875<\/v>/);
+ assert.match(xml,/<v>11\.125<\/v>/);
+ assert.match(xml,/<t xml:space="preserve">=عمل &lt;51&gt;<\/t>/);
+ assert.doesNotMatch(xml,/<f>/);
+ const shared=reportExportText(report,project);
+ assert.match(shared,/=عمل <51>/);
+ assert.match(shared,/د\.أ/);
 });

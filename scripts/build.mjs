@@ -28,7 +28,7 @@ for(const file of ['opening-stock-view.js','opening-stock-ui.js','opening-setup-
 await copyFile('project-recovery.js','dist/project-recovery.js');
 for(const file of ['stock-correction.js','stock-correction-flow.js','stock-correction-ui.js','owner-amendment.js','owner-amendment-ui.js','owner-invoice-adjustment.js','owner-invoice-adjustment-ui.js'])await copyFile(file,`dist/${file}`);
 await copyFile('shared-report.js','dist/shared-report.js');
-for(const file of ['native-report.js','native-report-state.js','native-report-ui.js','monthly-plan.js','monthly-plan-ui.js'])await copyFile(file,`dist/${file}`);
+for(const file of ['native-report.js','native-report-state.js','native-report-ui.js','native-report-export.js','monthly-plan.js','monthly-plan-ui.js'])await copyFile(file,`dist/${file}`);
 await copyFile('purchase-form-ui.js','dist/purchase-form-ui.js');
 await copyFile('purchase-line-form-ui.js','dist/purchase-line-form-ui.js');
 await copyFile('purchase-inline-entry-ui.js','dist/purchase-inline-entry-ui.js');

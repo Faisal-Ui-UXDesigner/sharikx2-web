@@ -30,6 +30,17 @@ test('approval text uses unchanged receipt values and precision without recalcul
  assert.equal(approvalNumber('1.005e-4'),'0.0001005');assert.equal(approvalNumber('-1.250e3'),'-1250');
  assert.throws(()=>approvalNumber(Infinity));assert.throws(()=>approvalNumber('1e9999'));
 });
+test('approved partner deltas and retained amounts come from the saved result',()=>{
+ const event=approvalFixture(),result=event.snapshot.result;
+ Object.assign(result,{gross_profit:'-10.025',retained_change:'-2.000',net_value:'1041.475'});
+ Object.assign(result.partners[0],{profit_change:'-8.025',share:'45'});
+ const details=approvalDetails(event),text=ownerApprovalText(details,'₪','المحل');
+ assert.equal(details.partners[0].result.profit_change,'-8.025');
+ assert.equal(details.result.retained_change,'-2.000');
+ assert.match(text,/تغيّر ربحه المعتمد: -8\.025 ₪/);
+ assert.match(text,/صافي قيمة المحل عند الاعتماد: 1041\.475 ₪/);
+ assert.match(text,/نسبة الربح: 45%/);
+});
 test('native workbook has eighteen sheets, typed text barcodes, original split payments and precise numbers',()=>{
  const event=approvalFixture(),before=JSON.stringify(event),file=ownerApprovalWorkbook(event,{projectId,currency:'₪'});
  assert.equal(file.sheetNames.length,18);assert.equal(file.type,'application/vnd.ms-excel');assert.match(file.filename,/\.xls$/);

@@ -38,7 +38,7 @@ function movementMarkup(row,index) {
 }
 
 export async function renderReports({api, project, container, state, isCurrent = () => true, onAccounts, headingActions,pendingCount,onPending}) {
-  if(headingActions||Number(project.accounting_version)===2)return renderNativeReports({api,project,container,state,isCurrent,headingActions,pendingCount,onPending});
+  if(headingActions||Number(project.accounting_version)===2)return renderNativeReports({api,project,container,state,isCurrent,headingActions,pendingCount,onPending,onAccounts:Number(project.accounting_version)===2?undefined:onAccounts});
   const token=Symbol('report');renderTokens.set(container,token);
   const mounted=()=>container.isConnected&&renderTokens.get(container)===token&&isCurrent();
   let generation = 0;

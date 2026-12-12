@@ -41,7 +41,8 @@ function zipParts(files){
  return [...parts,...directory,end.buffer];
 }
 
-export function writeApprovalXlsx(sheets,escapeXml){
+export const escapeWorkbookXml=value=>String(value??'').replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g,'�').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
+export function writeApprovalXlsx(sheets,escapeXml=escapeWorkbookXml){
  const main='http://schemas.openxmlformats.org/spreadsheetml/2006/main';
  const rel='http://schemas.openxmlformats.org/officeDocument/2006/relationships';
  const rels=relations=>`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${relations}</Relationships>`;

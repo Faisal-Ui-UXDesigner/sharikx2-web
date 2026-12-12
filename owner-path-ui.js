@@ -1265,10 +1265,10 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,initialPage,
     }
     if(kind==='approve'){
       const retainedLabel=Number(plan.retained_change)<0?'من حصة المحل لتغطية الخسارة':'أرباح تبقى في المحل';
-      const rows=[['صافي نتيجة العمليات قبل الاعتماد',plan.gross_profit],['الأرباح المتاحة قبل حصة المحل',plan.distribution_basis],[retainedLabel,String(plan.retained_change??'').replace(/^-/,'')],['أرباح تبقى محجوزة للشركاء',plan.reserved_profit]];
+      const rows=[['صافي نتيجة العمليات قبل الاعتماد',plan.gross_profit],['الأرباح المتاحة قبل حصة المحل',plan.distribution_basis],[retainedLabel,plan.retained_change==null?null:String(plan.retained_change).replace(/^-/,'')],['أرباح تبقى محجوزة للشركاء',plan.reserved_profit],['صافي قيمة المحل عند الاعتماد',plan.net_value]];
       body=`<h2>مراجعة نتائج الفترة</h2>${preview.cutoff_at?`<p class="muted small">الحركات المشمولة حتى <bdi>${e(timestamp(preview.cutoff_at))}</bdi></p>`:''}
-      <section class="op-card approval-review-card"><h3>ملخص الفترة</h3>${rows.map(([label,value])=>`<div class="op-row"><span>${label}</span><b>${m(value)}</b></div>`).join('')}</section>
-      ${plan.partners?.length?'<h2>أرصدة الشركاء بعد الاعتماد</h2>':''}${(plan.partners||[]).map(p=>`<section class="op-card approval-review-card"><h3>${e(name(p.id))}</h3><div class="op-row"><span>رصيد الأرباح المعتمدة</span><b>${m(p.prior_profit)}</b></div><div class="op-row"><span>رأس المال</span><b>${openingMoney(p.capital)}</b></div><div class="op-row"><span>دين الخسارة</span><b>${m(p.loss_debt)}</b></div></section>`).join('')}`;
+      <section class="op-card approval-review-card"><h3>ملخص الفترة</h3>${rows.map(([label,value])=>`<div class="op-row"><span>${label}</span><b>${value==null?'غير محفوظ':m(value)}</b></div>`).join('')}</section>
+      ${plan.partners?.length?'<h2>أرصدة الشركاء بعد الاعتماد</h2>':''}${(plan.partners||[]).map(p=>`<section class="op-card approval-review-card"><h3>${e(name(p.id))}</h3>${p.profit_change==null?'':line('التغيّر في رصيده من هذه الفترة',p.profit_change)}<div class="op-row"><span>رصيد الأرباح المعتمدة</span><b>${m(p.prior_profit)}</b></div><div class="op-row"><span>رأس المال</span><b>${openingMoney(p.capital)}</b></div><div class="op-row"><span>دين الخسارة</span><b>${m(p.loss_debt)}</b></div></section>`).join('')}`;
     }
     else if(kind===SUPPLIER_COST_DISCOUNT){
       const lines=preview.product_lines??[preview];
