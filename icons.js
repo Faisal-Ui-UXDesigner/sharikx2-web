@@ -1,4 +1,5 @@
 const paths={
+  chevronDown:'m6 9 6 6 6-6',
   back:'M5 12h14m-6-6 6 6-6 6',
   transfer:'M4 7h16m-4-4 4 4-4 4M20 17H4m4-4-4 4 4 4',
   debt:'M5 3h10l4 4v14H5V3Zm10 0v5h4M8 12h8M8 16h5',

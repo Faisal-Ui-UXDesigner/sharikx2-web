@@ -86,6 +86,11 @@ export function openReportMovement({api,projectId,container,row,showImpact=false
  observer.observe(container.ownerDocument.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['open']});
 }
 
+function showNativeDatePicker(input){
+ if(typeof input?.showPicker!=='function')return false;
+ try{input.showPicker();return true;}catch{return false;}
+}
+
 function reportControls(tab,range,hasAccounts){
  const today=palestineDate(),yesterday=shiftReportDay(today,-1);
  const title=range?'تقرير الفترة':tab.start===today?'تقرير اليوم':tab.start===yesterday?'تقرير أمس':'تقرير يوم محدد';
@@ -95,7 +100,7 @@ function reportControls(tab,range,hasAccounts){
  ${hasAccounts?'<button type="button" class="primary report-accounts" data-report-accounts>فتح الحسابات المالية</button>':''}
  <section class="panel report-date-panel"><h3>${title}</h3><div class="op-chips report-presets">${presets.map(([id,label,selected])=>`<button type="button" class="op-chip${selected?' on':''}" data-preset="${id}"${range?'':` aria-pressed="${!!selected}"`}>${label}</button>`).join('')}</div>
  <div class="native-report-dates ${range?'is-range':''}">${date('data-start',range?'من':'التاريخ',tab.start)}${range?date('data-end','إلى',tab.end):''}</div>
- <div class="report-filter"><span>نوع العمليات</span><button type="button" class="outline native-report-filter" data-report-filter>${icon('filter',20)}<span>${tab.type==='الجميع'?'كل العمليات':escape(tab.type)}</span></button></div>
+ <div class="report-filter"><span>نوع العمليات</span><button type="button" class="outline native-report-filter" data-report-filter aria-haspopup="dialog" aria-expanded="false">${icon('filter',20)}<span>${tab.type==='الجميع'?'كل العمليات':escape(tab.type)}</span>${icon('chevronDown',18)}</button></div>
  <p class="muted small">يطبّق الاختيار على الإحصائيات والسجل معًا.</p></section>`;
 }
 export function nativeReportSummary(report){
@@ -123,17 +128,41 @@ export async function renderNativeReports({api,project,container,state,isCurrent
    if(button.dataset.preset==='custom'){
     const start=container.querySelector('[data-start]');
     start.focus();
-    try{start.showPicker?.();}catch{/* The focused native date field remains available. */}
+    showNativeDatePicker(start);
     return;
    }
    reportPreset(state,button.dataset.preset);void draw();
   });
-  for(const [selector,key] of [['[data-start]','start'],['[data-end]','end']])container.querySelector(selector)?.addEventListener('change',event=>{if(current()&&event.target.value){tab[key]=event.target.value;if(!state.range)tab.end=tab.start;void draw();}});
-  container.querySelector('[data-report-filter]').onclick=()=>{
-   if(!current()||container.querySelector('dialog[open]'))return;const dialog=document.createElement('dialog');dialog.className='native-report-filter-dialog';
+  for(const [selector,key] of [['[data-start]','start'],['[data-end]','end']]){
+   const input=container.querySelector(selector);
+   if(!input)continue;
+   input.addEventListener('click',event=>{if(current()&&showNativeDatePicker(input))event.preventDefault();});
+   input.addEventListener('change',()=>{
+    if(!current()||!input.value)return;
+    tab[key]=input.value;
+    if(!state.range)tab.end=tab.start;
+    void draw();
+   });
+  }
+  const filterButton=container.querySelector('[data-report-filter]');
+  filterButton.onclick=()=>{
+   if(!current()||container.querySelector('dialog[open]'))return;
+   const dialog=document.createElement('dialog');dialog.className='native-report-filter-dialog';
+   dialog.setAttribute('aria-label','تصفية حسب نوع العملية');
    dialog.innerHTML=`<h2>تصفية حسب نوع العملية</h2><div role="group">${NATIVE_REPORT_FILTERS.map(type=>`<button type="button" class="outline" data-filter="${type}" aria-pressed="${type===tab.type}">${type==='الجميع'?'كل العمليات':type}</button>`).join('')}</div><button type="button" class="outline" data-close>إلغاء</button>`;
-   container.append(dialog);dialog.showModal();dialog.querySelector('[data-close]').onclick=()=>dialog.remove();dialog.addEventListener('cancel',event=>{event.preventDefault();dialog.remove();});
-   dialog.querySelectorAll('[data-filter]').forEach(button=>button.onclick=()=>{if(current()){tab.type=button.dataset.filter;dialog.remove();void draw();}});
+   const close=()=>{
+    dialog.remove();filterButton.setAttribute('aria-expanded','false');
+    if(current())filterButton.focus({preventScroll:true});
+   };
+   container.append(dialog);dialog.showModal();filterButton.setAttribute('aria-expanded','true');
+   dialog.querySelector('[aria-pressed=true]')?.focus();
+   dialog.querySelector('[data-close]').onclick=close;
+   dialog.addEventListener('cancel',event=>{event.preventDefault();close();});
+   dialog.querySelectorAll('[data-filter]').forEach(button=>button.onclick=()=>{
+    if(!current())return;
+    tab.type=button.dataset.filter;dialog.remove();void draw();
+    container.querySelector('[data-report-filter]')?.focus({preventScroll:true});
+   });
   };
   try{
    const selectedPeriod=reportPeriod(tab.start,tab.end,!!state.range),filter=tab.type;

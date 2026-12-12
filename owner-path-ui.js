@@ -22,7 +22,7 @@ import {currencySymbol} from './currency.js';
 import {createOwnerPath,createOpeningMoney,createOpeningStock,deviceId,number,FREE_PRODUCTS} from './owner-path-store.js';
 import {renderThemeSettings} from './theme-ui.js';
 import {renderReports,createReportState} from './report-ui.js';
-import {openBarcodeScanner} from './barcode-scanner.js';
+import {openBarcodeScanner,normalizeBarcode} from './barcode-scanner.js';
 import {icon} from './owner-path-icons.js';
 import {openOwnerPassword} from './owner-password-ui.js';
 import {openProjectSharing} from './project-sharing-ui.js';
@@ -421,7 +421,6 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,initialPage,
       ${s.opening_locked?'<button type="button" class="ghost" data-go="review">مراجعة أرقام البداية</button>':''}
       ${s.opening_locked?'':ui.checklist_hidden?'<button class="ghost" data-show>إظهار قائمة تجهيز محلك</button>':''}
       <h2 class="cashier-history-title">سجل العمليات</h2><section data-owner-inline-history></section>${offlineSales()}
-      ${!localMode()?'<button type="button" class="ghost" data-go="history">عرض سجل العمليات الكامل</button>':''}
       ${held?`<button type="button" class="outline cashier-held-button" data-held-list>${icon('pending')} المبيعات المعلقة (${held})</button>`:''}`);
     void renderOwnerHistory({...historyOptions('cashier','cashier','[data-owner-inline-history]'),inline:true,browse:cashierBrowse,
       onExpenseAmend:ownerExpenseAmend,expenseAmendment:state?.expense_amendment_bridge===1,descriptionAmendment:state?.expense_description_online_bridge===1,
@@ -894,7 +893,7 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,initialPage,
     const scanner=app.querySelector('[data-camera-stage] [data-barcode-scanner]');
     const scanned=items.find(line=>line.product_id===lastScannedLine?.product_id&&line.quantity===lastScannedLine.quantity);
     const subtotal=ownerSaleSubtotal(items);
-    frame(`<section class="op-card sale-barcode-panel"><h2>امسح باركود الصنف</h2><div class="sale-camera-stage" data-camera-stage><button type="button" class="outline sale-camera-action" data-scan>${icon('scan')} مسح باركود بالكاميرا</button></div><form class="sale-manual-entry" data-search><input name="q" placeholder="رقم الباركود يدوياً" autocomplete="off" inputmode="numeric" enterkeyhint="go" aria-label="رقم الباركود يدوياً"><button type="submit" class="primary">إضافة الصنف</button></form>
+    frame(`<section class="op-card sale-barcode-panel"><h2>امسح باركود الصنف</h2><div class="sale-camera-stage" data-camera-stage><button type="button" class="outline sale-camera-action" data-scan>${icon('scan')} مسح باركود بالكاميرا</button></div><form class="sale-manual-entry" data-search><input name="q" placeholder="رقم الباركود يدوياً" dir="ltr" autocomplete="off" inputmode="numeric" enterkeyhint="go" aria-label="رقم الباركود يدوياً"><button type="submit" class="primary">إضافة الصنف</button></form>
       <button type="button" class="outline" data-owner-sale-picker>اختيار الأصناف من البضاعة</button></section><div class="sale-cart-heading op-row"><h2>الأصناف المضافة</h2><span class="op-pill" aria-label="عدد الأصناف في السلة: ${items.length}">${items.length}</span></div>
       <p class="muted small" data-cart-feedback role="status" ${scanned?'':'hidden'}>${scanned?`آخر إضافة: ${e(scanned.name)} · الكمية بعدها: <bdi>${e(scanned.quantity)}</bdi>`:''}</p>
       ${items.map((i,n)=>{
@@ -993,13 +992,14 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,initialPage,
     });
   }
   function find(value,scanned=false){
-    value=String(value||'').trim();if(!value)return;
-    const exact=products().find(r=>r.product.active!==false&&r.product.barcode===value);
+    value=normalizeBarcode(value);if(!value)return;
+    const active=products().filter(row=>row.product.active!==false);
+    const exact=active.find(row=>row.product.barcode===value)||active.find(row=>normalizeBarcode(row.product.barcode)===value);
     if(exact)return scanned?scanSaleProduct(exact):saleItem(exact.product.id,-1);
-    const pending=offline.purchaseProducts(state).find(row=>row.product.barcode===value&&offline.pendingPurchases().has(row.product.id));
+    const pending=offline.purchaseProducts(state).find(row=>normalizeBarcode(row.product.barcode)===value&&offline.pendingPurchases().has(row.product.id));
     if(pending)return pendingSaleStock(pending.product.name);
     if(scanned)return unregistered(value);
-    const matches=products().filter(r=>r.product.active!==false&&saleProductMatches(r.product,value));
+    const matches=active.filter(row=>saleProductMatches(row.product,value));
     if(matches.length===1)return saleItem(matches[0].product.id,-1);
     if(matches.length){const d=sheet('نتائج البحث',matches.map(r=>`<button class="op-line" data-pick="${e(r.product.id)}">${productListContent(r.product)}</button>`).join(''),[['العودة للبيع',closeSheet],['الصنف غير موجود',()=>{closeSheet();unregistered(value);}]]);
       d.querySelectorAll('[data-pick]').forEach(b=>b.onclick=()=>{closeSheet();saleItem(b.dataset.pick,-1);});return;}

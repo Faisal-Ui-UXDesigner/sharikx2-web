@@ -6,7 +6,7 @@ export function openSaleQuantityEdit({line,mode,owner,isCurrent=()=>true,onApply
  if(!owner?.isConnected||!isCurrent()||document.querySelector('dialog.sale-quantity-edit'))return;
  const model=saleQuantityEdit(line),dialog=document.createElement('dialog');
  dialog.className='sale-quantity-edit';dialog.setAttribute('aria-label','حاسبة الوزن والكمية');
- dialog.innerHTML=`<h2>حاسبة الوزن والكمية</h2><h3>${escape(model.name)}</h3><p class="sale-quantity-price">${model.priceTitle} الواحد: ${money(model.price,4)}</p><p class="muted small">المتوفر: <bdi dir="ltr">${escape(model.stock)}</bdi> ${escape(model.unit)}</p><form><label>الكمية بـ ${escape(model.unit)}<input name="quantity" type="number" min="0.001" step="0.001" max="${escape(model.stock)}" inputmode="decimal" value="${startEmpty?'':escape(model.quantity)}" required></label><output data-quantity-preview aria-live="polite"></output><div class="actions sale-quantity-choices">${model.choices.map(choice=>`<button type="button" data-edit-quick="${choice.quantity}">${choice.label} ${escape(model.unit)}</button>`).join('')}</div><p role="alert"></p><div class="actions"><button type="submit" class="primary">اعتماد الكمية</button><button type="button" data-cancel-quantity>إلغاء</button></div></form>`;
+ dialog.innerHTML=`<h2>حاسبة الوزن والكمية</h2><h3>${escape(model.name)}</h3><p class="sale-quantity-price">${model.priceTitle} الواحد: ${money(model.price,4)}</p><p class="muted small">المتوفر: <bdi dir="ltr">${escape(model.stock)}</bdi> ${escape(model.unit)}</p><form><label>الكمية بـ ${escape(model.unit)}<input name="quantity" type="text" inputmode="decimal" dir="ltr" autocomplete="off" value="${startEmpty?'':escape(model.quantity)}" required></label><output data-quantity-preview aria-live="polite"></output><div class="actions sale-quantity-choices">${model.choices.map(choice=>`<button type="button" data-edit-quick="${choice.quantity}">${choice.label} ${escape(model.unit)}</button>`).join('')}</div><p role="alert"></p><div class="actions"><button type="submit" class="primary">اعتماد الكمية</button><button type="button" data-cancel-quantity>إلغاء</button></div></form>`;
  owner.append(dialog);dialog.showModal();let ended=false;
  const form=dialog.querySelector('form'),input=form.elements.quantity,error=form.querySelector('[role=alert]'),preview=form.querySelector('output');
  const current=()=>!ended&&dialog.isConnected&&owner.isConnected&&isCurrent();
@@ -14,7 +14,7 @@ export function openSaleQuantityEdit({line,mode,owner,isCurrent=()=>true,onApply
  const update=()=>{
   if(!current())return;
   try{const next=saleQuantityPreview(model,input.value);input.setCustomValidity('');error.textContent='';preview.textContent='سعر الكمية: '+money(next.total,2);}
-  catch(failure){input.setCustomValidity(failure.message);error.textContent=failure.message;preview.textContent='سعر الكمية: —';}
+  catch(failure){input.setCustomValidity(failure.message);error.textContent=input.value.trim()?failure.message:'';preview.textContent='سعر الكمية: —';}
  };
  const observer=new MutationObserver(()=>{if(!current())finish();});observer.observe(document.documentElement,{childList:true,subtree:true});
  input.oninput=update;input.onfocus=()=>input.select();

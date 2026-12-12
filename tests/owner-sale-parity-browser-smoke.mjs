@@ -123,7 +123,7 @@ try{
   mountOwnerPath({app:document.querySelector('#app'),api,project:{id:project,name:'محل',currency:'JOD'},notice:message=>notices.push(message)});
  });
  await checkout.locator('[data-go=sale]').click();
- await checkout.locator('[name=q]').fill('078');
+ await checkout.locator('[name=q]').fill('٠٧٨');
  await checkout.locator('[data-search] [type=submit]').click();
  await checkout.locator('[data-sheet-action="0"]').click();
  await checkout.locator('[data-sale-payment]').click();

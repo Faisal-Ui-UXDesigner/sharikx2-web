@@ -8,11 +8,12 @@ test('measured editor captures detached immutable unit/stock/price without editi
 });
 test('preview reuses native thousandth quantity and four-place price HALF_UP line arithmetic',()=>{
  const model=saleQuantityEdit(line),before=JSON.stringify(line);assert.deepEqual(saleQuantityPreview(model,'.375'),{quantity:.375,quantityStep:.375,total:1.25});
- assert.deepEqual(saleQuantityPreview(model,'0.125'),{quantity:.125,quantityStep:.125,total:.42});assert.equal(JSON.stringify(line),before);
+ assert.deepEqual(saleQuantityPreview(model,'0.125'),{quantity:.125,quantityStep:.125,total:.42});
+ assert.equal(saleQuantityPreview(model,'٠٫٥').quantity,.5);assert.equal(saleQuantityPreview(model,'۰.۵').quantity,.5);assert.equal(JSON.stringify(line),before);
  assert.equal(saleQuantityPreview(saleQuantityEdit({...line,price:1.005,quantity:1}),1).total,1.01);
 });
 test('quantity validation rejects blank/nonpositive/over-stock/nonfinite without zero totals',()=>{
- const model=saleQuantityEdit(line);for(const value of ['',null,undefined,0,-1,'2.001',Infinity,'NaN',{}])assert.throws(()=>saleQuantityPreview(model,value));
+ const model=saleQuantityEdit(line);for(const value of ['',null,undefined,0,-1,'2.001','0.0009','1e-3',Infinity,'NaN',{}])assert.throws(()=>saleQuantityPreview(model,value));
  assert.equal(saleQuantityPreview(model,'2').quantity,2);
 });
 test('native kg/g/liter/ml aliases have the exact price labels and quick quantities',()=>{

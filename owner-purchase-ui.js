@@ -1,3 +1,4 @@
+import {icon} from './icons.js';
 import {escape,money,currency} from './ui.js';
 import {currencySymbol} from './currency.js';
 import {number} from './owner-path-store.js';
@@ -8,7 +9,7 @@ import {openPurchaseProductChoice} from './purchase-product-choice-ui.js';
 import {purchaseCalculatorButton,openPurchaseCalculator} from './purchase-calculator-ui.js';
 import {ownerPurchaseReviewMarkup} from './owner-purchase-review-ui.js';
 import {productListContent} from './product-list-ui.js';
-import {openBarcodeScanner} from './barcode-scanner.js';
+import {openBarcodeScanner,normalizeBarcode} from './barcode-scanner.js';
 import {showToast} from './toast-ui.js';
 import {mountReceiptPicker} from './receipt-picker-ui.js';
 
@@ -27,7 +28,7 @@ export function renderOwnerPurchase({container,actions,projectId,products,suppli
  container.innerHTML=`
   <div class="purchase-step-heading"><h2 tabindex="-1" data-purchase-step-title></h2><div class="op-progress" aria-hidden="true"><i></i><i></i><i></i></div></div>
   <section class="purchase-stage" data-purchase-stage="0"><h3>أصناف الفاتورة</h3>
-   <article class="op-card purchase-product-entry"><button type="button" class="outline owner-product-select" data-choose-owner-product>اختر صنفًا — بحث وتصنيفات</button><div data-owner-entry hidden><div class="owner-purchase-fields">${field('qty','الكمية',data.entry.quantity)}${field('cost',`سعر شراء الوحدة (${currencySymbol(currency())})`,data.entry.unit_cost)}</div><p class="muted small" data-purchase-unit></p><button type="button" class="outline" data-add-owner-line>إضافة صنف آخر</button></div><div class="actions"><button type="button" class="outline" data-purchase-scan>مسح باركود الصنف</button>${canCreateProduct?'<button type="button" class="ghost" data-new-product>+ صنف جديد في البضاعة</button>':''}</div>${pendingProduct?'<button type="button" class="outline" data-resume-purchase-product>استكمال حفظ الصنف السابق</button>':''}</article>
+   <article class="op-card purchase-product-entry"><button type="button" class="outline owner-product-select" data-choose-owner-product aria-haspopup="dialog">اختر صنفًا — بحث وتصنيفات</button><div data-owner-entry hidden><div class="owner-purchase-fields">${field('qty','الكمية',data.entry.quantity)}${field('cost',`سعر شراء الوحدة (${currencySymbol(currency())})`,data.entry.unit_cost)}</div><p class="muted small" data-purchase-unit></p><button type="button" class="outline" data-add-owner-line>إضافة صنف آخر</button></div><div class="actions"><button type="button" class="outline" data-purchase-scan>مسح باركود الصنف</button>${canCreateProduct?'<button type="button" class="ghost" data-new-product>+ صنف جديد في البضاعة</button>':''}</div>${pendingProduct?'<button type="button" class="outline" data-resume-purchase-product>استكمال حفظ الصنف السابق</button>':''}</article>
    <h3>الأصناف المضافة</h3><div data-owner-purchase-lines></div>
   </section>
   <section class="purchase-stage" data-purchase-stage="1" hidden><article class="op-card"><h3>بيانات المورد</h3>
@@ -78,7 +79,7 @@ export function renderOwnerPurchase({container,actions,projectId,products,suppli
  }
  function redraw(){
   const product=products.find(row=>row.product.id===data.entry.product_id)?.product;
-  entry.hidden=!product;container.querySelector('[data-choose-owner-product]').innerHTML=product?productListContent(product):'اختر صنفًا — بحث وتصنيفات';
+  entry.hidden=!product;container.querySelector('[data-choose-owner-product]').innerHTML=`<span>${product?productListContent(product):'اختر صنفًا · بحث وتصنيفات'}</span>${icon('chevronDown',20)}`;
   container.querySelector('[data-purchase-unit]').textContent=`الكمية بوحدة ${product?.base_unit||'وحدة'}${product?.pending_sync?' · الصنف بانتظار المزامنة':''}`;
   const list=container.querySelector('[data-owner-purchase-lines]');
   list.innerHTML=data.items.map((line,index)=>{const p=products.find(row=>row.product.id===line.product_id)?.product||{name:'صنف غير متاح'};return `<article class="op-card">${productListContent(p)}<p>${escape(line.quantity_pieces)} ${escape(p.base_unit||'')} × ${escape(money(line.unit_cost,4))} = <b>${escape(money(purchaseLineTotal(line.quantity_pieces,line.unit_cost),2))}</b></p><div class="op-row"><button type="button" class="outline" data-edit-owner-line="${index}">تعديل</button><button type="button" class="outline" data-delete-owner-line="${index}">حذف</button></div></article>`;}).join('')||'<p class="muted">لم تُضف أصناف للفاتورة بعد.</p>';
@@ -167,7 +168,7 @@ export function renderOwnerPurchase({container,actions,projectId,products,suppli
    if(!prepareProductEntry())return;
    void openBarcodeScanner({container,onDetected:barcode=>{
     if(!current())return;
-    const match=products.find(row=>String(row.product.barcode??'').trim()===barcode);
+    const match=products.find(row=>normalizeBarcode(row.product.barcode)===barcode);
     if(match)select(match.product.id);
     else if(canCreateProduct)add(barcode);
     else fail(Error('هذا الباركود غير مسجل. استكمل حفظ الصنف السابق أو اتصل بالإنترنت لإضافة صنف.'));

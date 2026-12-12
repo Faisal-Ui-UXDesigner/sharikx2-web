@@ -12,7 +12,7 @@ try{
  });
  await chooseSaleProduct(page,'[data-product=kg]');await page.locator('[data-edit-quantity=kg]').click();
  assert.equal(await page.locator('.sale-quantity-edit').count(),1);assert.equal(await page.locator('.sale-quantity-edit svg').count(),0);assert.equal(await page.locator('.sale-dialog>.body').evaluate(node=>node.inert),true);
- await page.locator('.sale-quantity-edit [name=quantity]').fill('.375');assert.match(await page.locator('[data-quantity-preview]').innerText(),/1\.25/);
+ await page.locator('.sale-quantity-edit [name=quantity]').fill('٠٫٣٧٥');assert.match(await page.locator('[data-quantity-preview]').innerText(),/1\.25/);
  assert.equal(await page.locator('[data-qty=kg]').inputValue(),'1');
  // A parent submit/close/save is forbidden while the local edit is uncommitted.
  await page.locator('.sale-dialog>.body form').evaluate(form=>form.dispatchEvent(new Event('submit',{cancelable:true})));

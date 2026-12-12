@@ -1,10 +1,9 @@
+import {latinDigits} from './field-input.js';
 import './vendor/libphonenumber-mobile.js';
 
 /** Owner/project identity. Preserve the leading zero and accept Arabic keyboards. */
 export function normalizeProjectPhone(value){
- return String(value??'').trim()
-  .replace(/[٠-٩]/g,digit=>String(digit.charCodeAt(0)-1632))
-  .replace(/[۰-۹]/g,digit=>String(digit.charCodeAt(0)-1776))
+ return latinDigits(value).trim()
   .replace(/[\s().-]/g,'');
 }
 

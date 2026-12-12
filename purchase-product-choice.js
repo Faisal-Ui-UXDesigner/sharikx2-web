@@ -1,3 +1,4 @@
+import {saleProductMatches} from './owner-sale-cart.js';
 import {visibleCategories,ordered,display,INVENTORY_CATEGORY_OTHER} from './inventory-category.js';
 
 const text=value=>String(value??'');
@@ -14,8 +15,6 @@ export function createPurchaseProductChoices(products,projectId,settings={}){
  const aliases=Object.freeze({...settings.aliases});
  const categories=Object.freeze(['الكل',...ordered(visibleCategories({...settings,inventoryCategories:rows.map(row=>row.category)}).filter(category=>key(category)!==key(INVENTORY_CATEGORY_OTHER)&&category!=='الكل'),aliases),INVENTORY_CATEGORY_OTHER]);
  return Object.freeze({products:Object.freeze(rows),categories,get:id=>byId.get(id),label:category=>display(aliases,category),search:(query='',category='الكل')=>{
-  const q=key(query);return rows.filter(row=>
-   matchesCategory(row.category,category)&&
-   (!q||`${row.name} ${row.barcode}`.toLowerCase().includes(q)));
+  return rows.filter(row=>matchesCategory(row.category,category)&&saleProductMatches(row,query));
  }});
 }

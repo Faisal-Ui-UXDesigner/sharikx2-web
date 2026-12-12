@@ -259,3 +259,48 @@
 [data-latest-subscription-status]{display:grid;gap:4px}
 [data-saved-subscription-request]:empty{display:none}
 [data-saved-subscription-request] button{width:100%}
+
+/* Native form controls share the same visual states across the owner and entry screens. */
+:root{--field-chevron:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='m5 8 5 5 5-5' fill='none' stroke='%235f6368' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")}
+:root[data-theme=dark]{--field-chevron:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='m5 8 5 5 5-5' fill='none' stroke='%23c4c4cc' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")}
+:where(body) select{
+ -webkit-appearance:none;appearance:none;width:100%;min-width:0;max-width:100%;
+ min-height:50px;padding-inline:14px 44px;font-size:16px;text-overflow:ellipsis;
+ background-image:var(--field-chevron);background-repeat:no-repeat;background-size:20px;
+ background-position:right 12px center;text-align:start;cursor:pointer
+}
+:where(body) select:dir(rtl){background-position:left 12px center}
+:where(body) :is(.op-field,.native-entry,.owner-account-manager) select{
+ min-height:50px;font-size:16px;padding-inline:14px 44px;
+ background-image:var(--field-chevron);background-repeat:no-repeat;background-size:20px
+}
+:where(body) :is(.op-field,.native-entry,.owner-account-manager) select:dir(ltr){background-position:right 12px center}
+:where(body) :is(.op-field,.native-entry,.owner-account-manager) select:dir(rtl){background-position:left 12px center}
+:where(body) select:disabled{cursor:default}
+:where(body) :is(label,.op-field) > input:not([type=checkbox],[type=radio],[type=range],[type=file],[type=hidden]){
+ font-size:16px;min-width:0;max-width:100%
+}
+:where(body) textarea{font-family:inherit}
+.inventory-choice-trigger{
+ padding-inline:14px 44px;text-align:start;
+ background-image:var(--field-chevron);background-repeat:no-repeat;background-size:20px;
+ background-position:right 12px center
+}
+.inventory-choice-trigger:dir(rtl){background-position:left 12px center}
+:is(input:not([type=checkbox],[type=radio]),select,textarea):focus-visible,
+:is(.op-input,.op-search,.inventory-search-wrap,.activity-search,.entry-pin-field):focus-within{
+ outline:2px solid var(--primary);outline-offset:2px
+}
+:is(.op-input,.op-search,.inventory-search-wrap,.activity-search,.entry-pin-field) :is(input,select,textarea):focus-visible{outline:0}
+:where(body) :is(.op-field,.native-entry) textarea{font-size:16px;min-width:0;max-width:100%}
+.owner-purchase .owner-product-select,.native-report-filter{display:flex;align-items:center;gap:12px;text-align:start}
+.owner-product-select>span,.native-report-filter>span{flex:1;min-width:0;overflow-wrap:anywhere}
+.owner-product-select>svg,.native-report-filter>svg{flex:none}
+.native-report-date>:not(input){pointer-events:none}
+.native-report-page .native-report-date>input{font-size:16px}
+.sale-manual-entry input[dir=ltr]{text-align:right;unicode-bidi:plaintext}
+@media(forced-colors:active){
+ :where(body) select,:where(body) :is(.op-field,.native-entry,.owner-account-manager) select{
+  -webkit-appearance:auto;appearance:auto;background-image:none;padding-inline:14px
+ }
+}

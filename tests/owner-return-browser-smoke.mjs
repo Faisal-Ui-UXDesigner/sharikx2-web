@@ -18,7 +18,7 @@ try{for(const engine of ['edge','webkit']){
    source.detail.debt_amount=unpaid?'5.01':'0.21';
    source.detail.paid_amount=unpaid?'0':'4.80';
    window.calls=[];window.state={...state,return_bridge:1,money:{accounts:[{id:'low',name:'حساب قليل الرصيد',balance:'0.29'},{id:'cash',name:'كاش',balance:'1011.50'}]}};window.returnNotices=[];window.source=source;window.before=JSON.stringify(source);
-   const api={config:{url:'https://fixture.invalid'},request:async()=>[],rpc:async(name,p)=>{
+   const api={config:{url:'https://fixture.invalid'},sharingProject:async()=>({}),request:async()=>[],rpc:async(name,p)=>{
     calls.push({name,p:structuredClone(p)});if(name==='claim_sharikx2_device_control_v1')return {is_active:true};
     if(name!=='sharikx2_owner_path_v1')throw Error('Unexpected RPC');
     if(p.p_action==='state')return structuredClone(window.state);
@@ -27,7 +27,7 @@ try{for(const engine of ['edge','webkit']){
    },allRows:async(table)=>structuredClone(source[table]||[]),sale:async()=>structuredClone(source.detail)};
    window.dispose=mountOwnerPath({app:document.querySelector('#app'),api,project:{id:state.project_id,name:'محل الاختبار',currency:'ILS'},notice:message=>returnNotices.push(message),onExit:()=>{}});
   },{source:historyFixture(),state:ownerState(),unpaid});
-  await page.locator('[data-go=history]').click();const full=page.locator('[data-owner-history]');await full.locator('input').waitFor();await full.locator('input').fill('زبون 1');
+  await page.locator('[data-menu]').click();await page.locator('[data-s=history]').click();const full=page.locator('[data-owner-history]');await full.locator('input').waitFor();await full.locator('input').fill('زبون 1');
   await full.locator('[data-owner-operation]').filter({hasText:'مبيعة #1'}).first().click();await page.locator('[data-operation-return]').click();
   const sheet=page.locator('.op-sheet'),input=sheet.locator('[name="ret-si"]');await input.waitFor();
   assert.equal(await sheet.locator('[name=account]:checked').count(),unpaid?0:1);

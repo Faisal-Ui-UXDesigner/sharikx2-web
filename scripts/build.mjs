@@ -7,7 +7,7 @@ await mkdir('dist/vendor',{recursive:true});
 for(const file of ['libphonenumber-mobile.js','libphonenumber-LICENSE.txt'])await copyFile(`vendor/${file}`,`dist/vendor/${file}`);
 for(const file of ['project-phone-ui.js','project-phone-region.js'])await copyFile(file,`dist/${file}`);
 for(const file of ['zxing.min.js','zxing-LICENSE.txt','ts-custom-error-LICENSE.txt','text-encoding-LICENSE.txt'])await copyFile(`vendor/${file}`,`dist/vendor/${file}`);
-for(const file of ['barcode-reader.js','pwa-install.js'])await copyFile(file,`dist/${file}`);
+for(const file of ['barcode-reader.js','pwa-install.js','field-input.js'])await copyFile(file,`dist/${file}`);
 for(const file of ['receipt.js','receipt-photo.js','receipt-api.js','receipt-ui.js','expense-details-ui.js'])await copyFile(file,`dist/${file}`);
 for(const file of ['receipt-upload.js','receipt-upload-api.js','receipt-upload-ui.js','receipt-picker-ui.js'])await copyFile(file,`dist/${file}`);
 await copyFile('supplier-old-debt-model.js','dist/supplier-old-debt-model.js');
@@ -18,7 +18,7 @@ for(const file of ['owner-password.js','owner-password-ui.js'])await copyFile(fi
 for(const file of ['project-notifications.js','project-notifications-ui.js'])await copyFile(file,`dist/${file}`);
 for(const file of ['project-notification-state.js','project-notification-bell.js'])await copyFile(file,`dist/${file}`);
 await copyFile('app-shell-layout.js','dist/app-shell-layout.js');
-for(const file of ['primary-page-ui.js','owner-inventory-preferences.js','owner-sale-picker-ui.js'])await copyFile(file,`dist/${file}`);
+for(const file of ['primary-page-ui.js','owner-inventory-preferences.js','owner-sale-picker-ui.js','owner-sale-cart.js'])await copyFile(file,`dist/${file}`);
 for(const file of ['project-phone.js','owner-partners-ui.js','owner-partner-movements.js','owner-offline-partners.js','owner-approval-availability.js'])await copyFile(file,`dist/${file}`);
 for(const file of ['owner-account-statement.js','owner-account-statement-ui.js'])await copyFile(file,`dist/${file}`);
 for(const file of ['owner-account-manager.js','owner-account-manager-ui.js'])await copyFile(file,`dist/${file}`);
@@ -137,7 +137,7 @@ for(const file of ['owner-purchase-review-ui.js','product-list-ui.js','toast-ui.
 for(const file of ['owner-suppliers-ui.js','owner-supplier-payment.js','owner-supplier-payment-ui.js','owner-customer-debt-ui.js','owner-inventory-catalog.js'])await copyFile(file,`dist/${file}`);
 for(const file of ['owner-accounts-ui.js','owner-approval-history.js','owner-approval-workbook.js','approval-xlsx.js','owner-approval-ui.js','owner-approval-ledger-ui.js'])await copyFile(file,`dist/${file}`);
 for(const file of ['owner-operation-history.js','owner-operation-details-ui.js','owner-operation-history-ui.js'])await copyFile(file,`dist/${file}`);
-for(const file of ['index.html','styles.css','app.js','api.js','pagination.js','product-contract.js','ui.js','reports.js','report-ui.js','subscription.js','operations.js','expense.js','expense-mutation.js','sale.js','customer.js','activity.js','transfer.js','purchase.js','payment.js','collection.js','return.js','return-ui.js','financial.js','statement.js','accounts-ui.js','inventory.js','inventory-ui.js','inventory-mutation.js','onboarding.js','icons.js','icon.svg','manifest.webmanifest','service-worker.js'])await copyFile(file,`dist/${file}`);
+for(const file of ['index.html','styles.css','app.js','api.js','pagination.js','product-contract.js','ui.js','reports.js','report-ui.js','subscription.js','operations.js','expense.js','expense-mutation.js','sale.js','customer.js','activity.js','transfer.js','purchase.js','payment.js','collection.js','return.js','return-ui.js','financial.js','statement.js','accounts-ui.js','inventory.js','inventory-ui.js','inventory-mutation.js','onboarding.js','icons.js','icon.svg','favicon.ico','manifest.webmanifest','service-worker.js'])await copyFile(file,`dist/${file}`);
 await mkdir('dist/assets',{recursive:true});
 for(const file of ['brand-mark-dark.svg','brand-install.svg','entry-sales.svg','entry-inventory.svg','entry-partners.svg'])await copyFile(`assets/${file}`,`dist/assets/${file}`);
 for(const file of ['entry-ui.js','owner-google-login.js','entry-pin-ui.js','loading-ui.js','shared-chrome.css'])await copyFile(file,`dist/${file}`);

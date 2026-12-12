@@ -58,7 +58,7 @@ try{for(const engine of ['edge','webkit']){
   await form.locator('[data-choose-owner-product]').click();
   const picker=page.locator('.purchase-product-choice');await picker.locator('[data-choice-product]').first().waitFor();
   await picker.locator('[data-choice-category="ألبان"]').click();assert.equal(await picker.locator('[data-choice-product]').count(),1);assert.match(await picker.locator('[data-choice-results]').innerText(),/حليب محفوظ/);
-  await picker.locator('[data-purchase-product-search]').fill('00123');await picker.locator('[data-choice-product="p"]').click();
+  await picker.locator('[data-purchase-product-search]').fill('٠٠١٢٣');await picker.locator('[data-choice-product="p"]').click();
   await form.locator('[data-purchase-calculator=quantity]').click();const calc=page.locator('.purchase-calculator');await calc.locator('[name=expression]').fill('1÷2');await calc.locator('[type=submit]').click();assert.equal(await form.locator('[name=qty]').inputValue(),'0.5');
   await form.locator('[data-purchase-calculator=cost]').click();await calc.locator('[name=expression]').fill('3+3');await calc.locator('[type=submit]').click();assert.equal(await form.locator('[name=cost]').inputValue(),'6');
   await form.locator('[data-add-owner-line]').click();await picker.locator('[data-choice-product="q"]').click();await form.locator('[name=qty]').fill('٠٫١٢٥');await form.locator('[name=cost]').fill('١٫٠٠٥٠');await form.locator('[data-add-owner-line]').click();await picker.locator('[data-cancel-choice]').click();

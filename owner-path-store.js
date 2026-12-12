@@ -1,3 +1,4 @@
+import {decimalInputText} from './field-input.js';
 import {partnerExitDraft,matchingPartnerExitDraft} from './owner-offline-partners.js';
 import {browserOffline,offlineTradePendingMessage,ownerSessionActor} from './owner-offline-trade.js';
 import {verifyInvoiceAdjustment,invoiceAdjustmentRejected} from './owner-invoice-adjustment.js';
@@ -25,7 +26,7 @@ export function deviceId(api,storage=window.localStorage){return readDeviceIdent
 export function number(raw,scale,cap,optional=false){
   const text=String(raw??'').trim();
   if(!text){if(optional)return '';throw new Error('VALUE_REQUIRED');}
-  const value=text.replace(/[٠-٩]/g,d=>String(d.charCodeAt(0)-1632)).replace(/[۰-۹]/g,d=>String(d.charCodeAt(0)-1776)).replace('٫','.');
+  const value=decimalInputText(text);
   const pattern=scale===0?/^[0-9]+$/:new RegExp(`^[0-9]+(?:\\.[0-9]{1,${scale}})?$`);
   if(!pattern.test(value))throw new Error('INVALID_NUMBER');
   const clean=value.replace(/^0+(?=\d)/,'');

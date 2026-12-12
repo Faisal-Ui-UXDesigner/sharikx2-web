@@ -6,12 +6,13 @@ export function inventoryChoiceMarkup(rows,title,titleId){
 export function openInventoryChoice({container,title,rows,isCurrent,onSelect,onClose}){
  if(!container.isConnected||!isCurrent())return null;
  const existing=dialogs.get(container);if(existing?.isConnected){existing.focus();return existing;}
+ const trigger=document.activeElement;
  const dialog=document.createElement('dialog');dialog.className='inventory-choice-picker';dialog.dataset.inventoryChoice='true';
  const titleId='inventory-choice-'+crypto.randomUUID();dialog.setAttribute('aria-labelledby',titleId);
  dialog.innerHTML=inventoryChoiceMarkup(rows,title,titleId);
  let closed=false;
  const current=()=>!closed&&dialog.isConnected&&container.isConnected&&isCurrent();
- const close=()=>{if(closed)return;closed=true;observer.disconnect();dialog.remove();onClose?.();};
+ const close=()=>{if(closed)return;closed=true;observer.disconnect();dialog.remove();if(trigger?.isConnected&&isCurrent())trigger.focus({preventScroll:true});onClose?.();};
  const observer=new MutationObserver(()=>{if(!current())close();});
  container.append(dialog);dialogs.set(container,dialog);observer.observe(document.documentElement,{childList:true,subtree:true});dialog.showModal();
  dialog.querySelector('[data-choice-cancel]').onclick=close;

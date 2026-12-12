@@ -42,7 +42,11 @@ try{for(const engine of ['edge','webkit']){
   await page.evaluate(()=>document.querySelector('#app').replaceChildren());
   await page.evaluate(()=>showReport());const report=page.locator('#fixture');
   assert.equal(await report.locator('[data-report-operation]').count(),50);await report.locator('[data-report-more]').click();assert.equal(await report.locator('[data-report-operation]').count(),61);
-  await report.locator('[data-report-filter]').click();await report.locator('[data-filter="صافي الربح"]').click();
+  const filterButton=report.locator('[data-report-filter]');
+  await filterButton.click();assert.equal(await filterButton.getAttribute('aria-expanded'),'true');
+  await page.keyboard.press('Escape');assert.equal(await filterButton.getAttribute('aria-expanded'),'false');
+  assert.equal(await filterButton.evaluate(button=>document.activeElement===button),true);
+  await filterButton.click();await report.locator('[data-filter="صافي الربح"]').click();
   await page.waitForFunction(()=>document.querySelector('#fixture [data-summary]').textContent.includes('تكلفة البضاعة'));
   assert.match(await report.locator('[data-report-operation]').first().innerText(),/الأثر في صافي الربح/);
   await report.locator('[data-report-operation]').first().press('Enter');

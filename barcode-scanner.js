@@ -1,6 +1,7 @@
+import {latinDigits} from './field-input.js';
 import {createBarcodeReader} from './barcode-reader.js';
 export {PRODUCT_BARCODE_FORMATS} from './barcode-reader.js';
-export function normalizeBarcode(value){return String(value??'').trim();}
+export function normalizeBarcode(value){return latinDigits(value).trim();}
 export function shouldAcceptScan(now,lastScanAt=0,locked=false){return !locked&&Number.isFinite(Number(now))&&Number(now)-Number(lastScanAt)>=1000;}
 export const SCAN_CLEAR_INTERVAL_MS=1200;
 export function cameraSupported(){return typeof navigator!=='undefined'&&!!navigator.mediaDevices?.getUserMedia&&globalThis.isSecureContext===true;}

@@ -60,7 +60,7 @@
 .op-chip.on{background:var(--surface);border:2px solid var(--text);font-weight:700}.op-chip.dim{color:var(--muted)}
 .op-bar{height:6px;border-radius:3px;background:var(--border);overflow:hidden}.op-bar i{display:block;height:100%;background:var(--gold)}.op-bar i.ok{background:var(--green)}
 .op-partner{flex-direction:row;align-items:center;gap:12px}.op-partner>div{flex:1;display:flex;flex-direction:column;min-width:0}
-.op-name{border:0;background:transparent;color:var(--text);font:inherit;font-weight:700;font-size:15px;min-height:44px;outline:none;min-width:0}
+.op-name{border:0;background:transparent;color:var(--text);font:inherit;font-weight:700;font-size:16px;min-height:44px;min-width:0}
 .op-banner{border-radius:16px;padding:14px 16px;display:flex;flex-direction:column;gap:4px}
 .op-banner.ok{background:color-mix(in srgb,var(--green) 12%,transparent)}.op-banner.warn{background:color-mix(in srgb,var(--gold) 12%,transparent)}
 .op-agree{display:flex;align-items:flex-start;gap:10px;min-height:48px;padding:6px 0;font-size:14px}.op-agree span{display:flex;flex-direction:column}.op-agree input{width:20px;height:20px;margin-top:2px;accent-color:var(--primary);flex:none}
@@ -137,7 +137,7 @@
 .sale-picker-stepper{display:grid;grid-template-columns:32px minmax(0,1fr) 32px;align-items:center}
 .sale-picker-stepper button[data-step]{font-size:22px;text-align:center;min-height:44px}
 .sale-picker-stepper button[data-step="1"]{border-radius:50%;background:var(--surface);width:30px;height:30px;min-height:44px;background:radial-gradient(circle at center,var(--surface) 0 14px,transparent 15px)}
-.sale-picker-stepper input{min-height:40px;min-width:0;width:100%;padding:0;margin:0;border:0;background:transparent;text-align:center;font-size:13px}
+.sale-picker-stepper input{min-height:40px;min-width:0;width:100%;padding:0;margin:0;border:0;background:transparent;text-align:center;font-size:16px}
 .sale-picker-stepper input.is-empty{color:transparent}
 .sale-picker-stepper button.is-empty{visibility:hidden}
 .op-app .subscription-cta svg{width:16px;height:16px}
