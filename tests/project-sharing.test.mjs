@@ -1,6 +1,6 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import {Api} from '../api.js';
-import {sharingAccess,sharePin,sharingProjectResult,projectShareText,createSharingChange} from '../project-sharing.js';
+import {sharingAccess,sharePin,sharingProjectResult,projectShareText,viewerInvitationUrl,isViewerInvitation,viewerJoinError,createSharingChange} from '../project-sharing.js';
 import {openProjectSharing} from '../project-sharing-ui.js';
 const now=Date.parse('2026-10-12T12:00:00Z'),id='project',project=()=>({id,name:'مشروعي',share_pin:'0123',subscription_status:'active',subscription_expires_at:'2099-01-01T00:00:00Z',archived_at:null});
 function environment(){let snapshot=project(),writes=0,reads=0;const api={sharingProject:async()=>{reads++;return structuredClone(snapshot);},setSharingPin:async(projectId,pin)=>{writes++;snapshot.share_pin=pin;return {id:projectId,share_pin:pin};}};return {api,get:()=>snapshot,writes:()=>writes,reads:()=>reads};}
@@ -8,6 +8,18 @@ test('sharing is free while current owner and archive validation stay required',
 test('exact four ASCII digits retain leading zero and reject whitespace nonnumeric overlong input',()=>{assert.equal(sharePin('0000'),'0000');for(const pin of [1234,'123','12345',' 1234','12a4','١٢٣٤',null])assert.throws(()=>sharePin(pin));});
 test('scoped project read rejects missing duplicate foreign or malformed secret metadata',()=>{assert.equal(sharingProjectResult([project()],id).share_pin,'0123');assert.equal(sharingProjectResult([{...project(),share_pin:null}],id).share_pin,null);for(const rows of [[],[project(),project()],[{...project(),id:'other'}],[{...project(),share_pin:'bad'}],[{id,share_pin:null}]])assert.throws(()=>sharingProjectResult(rows,id));});
 test('native invite explicitly requests viewer entry and contains only requested name and pin',()=>{const text=projectShareText(project(),'0123');assert.match(text,/مشروعي/);assert.match(text,/مشاهدة المشروع/);assert.match(text,/0123/);assert.doesNotMatch(text,/access_token|owner_password|https:/);});
+test('web invitation opens viewer entry without carrying the PIN or other URL state',()=>{
+ const from=new URL('https://app.example.test/shop/index.html?code=sensitive#private');
+ const target=new URL(viewerInvitationUrl(from));
+ assert.equal(target.href,'https://app.example.test/shop/index.html?join=shared');
+ assert.equal(isViewerInvitation(target),true);
+ assert.equal(isViewerInvitation(from),false);
+ assert.match(projectShareText(project(),'0123',from),/join=shared/);
+ assert.doesNotMatch(projectShareText(project(),'0123',from),/sensitive|private|join=shared.*0123/);
+ assert.match(viewerJoinError({status:429}),/15 دقيقة/);
+ assert.match(viewerJoinError(Error('PROJECT_NOT_FOUND')),/الرمز|رمز المشاركة/);
+ assert.doesNotMatch(viewerJoinError(Error('internal fixture')),/fixture/);
+});
 test('one exact owner change verifies readback and unchanged requested pin does not dispatch',async()=>{const env=environment(),operation=createSharingChange({api:env.api,projectId:id,mode:'owner'});assert.equal((await operation.run('4567',project())).share_pin,'4567');assert.equal(env.writes(),1);assert.equal(operation.pending(),false);await operation.run('4567',env.get());assert.equal(env.writes(),1);});
 test('duplicate preflight coalesces original choice before writes and prevents replacement',async()=>{const env=environment(),operation=createSharingChange({api:env.api,projectId:id,mode:'owner'}),first=operation.run('4567',project()),second=operation.run('9999',project());assert.equal(first,second);await first;assert.equal(env.writes(),1);assert.equal(env.get().share_pin,'4567');});
 test('lost acknowledgement blocks replacement and recreated controller only reads original result',async()=>{const env=environment(),save=env.api.setSharingPin;env.api.setSharingPin=async(...args)=>{await save(...args);throw Error('lost');};const operation=createSharingChange({api:env.api,projectId:id,mode:'owner'});await assert.rejects(operation.run('4567',project()));assert.equal(operation.pending(),true);const reopened=createSharingChange({api:env.api,projectId:id,mode:'owner'});await reopened.run('9999',project());assert.equal(env.get().share_pin,'4567');assert.equal(env.writes(),1);assert.equal(reopened.pending(),false);});

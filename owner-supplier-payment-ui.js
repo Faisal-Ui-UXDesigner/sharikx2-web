@@ -3,13 +3,13 @@ import {ownerPurchaseAccounts} from './owner-purchase.js';
 import {ownerSupplierPayment} from './owner-supplier-payment.js';
 import {openSupplierPaymentReview} from './supplier-payment-review.js';
 
-export function openOwnerSupplierPayment({person,accounts,projectId,sheet,sheetError,isCurrent,onSubmit}){
+export function openOwnerSupplierPayment({person,accounts,projectId,sheet,sheetError,isCurrent,onSubmit,onBack}){
  const catalog=ownerPurchaseAccounts(accounts,projectId);let reviewDialog=null;
  if(!catalog.length)throw Error('لا يوجد حساب متاح لتسجيل خروج الدفعة');
  const d=sheet('تسديد دفعة للمورد',`<div class="transaction-fields"><section class="op-card"><b>${escape(person.name)}</b><div class="op-row"><span>الدين قبل الدفعة</span><strong>${escape(money(person.calculated_debt,2))}</strong></div></section>
  <h3>توزيع الدفعة على الحسابات</h3><div class="debt-payment-accounts">${catalog.map((row,index)=>`<article class="op-card"><div class="op-row"><b>${escape(row.name)}</b><small class="muted">المتاح الآن: ${escape(money(row.balance,2))}</small></div><label class="op-field">المبلغ المدفوع<input name="source-${index}" inputmode="decimal" dir="ltr" autocomplete="off"></label><small class="muted" data-source-remaining>المتبقي بعد الدفعة: ${escape(money(row.balance,2))}</small></article>`).join('')}</div>
  <label class="op-field">ملاحظة (اختياري)<input name="note"></label><p class="op-note" data-owner-payment-preview aria-live="polite" hidden></p></div>`,[
-  ['مراجعة الدفعة',()=>{if(!current()||reviewDialog?.isConnected)return;try{const review=prepare();reviewDialog=openSupplierPaymentReview({review,mode:'owner',isCurrent:current,onClose:()=>{reviewDialog=null;},onConfirm:values=>{if(current())onSubmit(values);}});}catch(error){sheetError(d,error.message);}}],['رجوع',()=>d.close()]
+  ['مراجعة الدفعة',()=>{if(!current()||reviewDialog?.isConnected)return;try{const review=prepare();reviewDialog=openSupplierPaymentReview({review,mode:'owner',isCurrent:current,onClose:()=>{reviewDialog=null;},onConfirm:values=>{if(current())onSubmit(values);}});}catch(error){sheetError(d,error.message);}}],['رجوع',()=>{if(onBack)onBack();else d.close();}]
  ]);
  const current=()=>d.isConnected&&d.open&&isCurrent();
  function prepare(){return ownerSupplierPayment(person,catalog.flatMap((row,index)=>{const amount=d.querySelector(`[name="source-${index}"]`).value.trim();return amount?[{account_id:row.id,amount}]:[];}),accounts,projectId,d.querySelector('[name=note]').value);}

@@ -35,10 +35,10 @@ export class Api {
     this.assertGeneration(generation);return result;
   }
   receiptBlob(options){return downloadReceipt(this,options);}
-  receiptOwner(target){return receiptOwner(this,target);}
-  receiptRecord(target){return receiptRecord(this,target);}
-  uploadReceiptObject(intent,file){return uploadReceiptObject(this,intent,file);}
-  linkReceipt(intent){return linkReceipt(this,intent);}
+  receiptOwner(target,ownerPathDevice){return receiptOwner(this,target,ownerPathDevice);}
+  receiptRecord(target,ownerPathDevice){return receiptRecord(this,target,ownerPathDevice);}
+  uploadReceiptObject(intent,file,ownerPathDevice){return uploadReceiptObject(this,intent,file,ownerPathDevice);}
+  linkReceipt(intent,ownerPathDevice){return linkReceipt(this,intent,ownerPathDevice);}
   paymentReceiptOwner(scope){return paymentReceiptOwner(this,scope);}
   uploadPaymentReceipt(intent,file){return uploadPaymentReceipt(this,intent,file);}
   paymentReceiptRecord(scope,id,amount){return paymentReceiptRecord(this,scope,id,amount);}

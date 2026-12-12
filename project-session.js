@@ -25,17 +25,25 @@ export function savedProject(storage) {
   } catch { return null; }
 }
 
+export const VIEWER_ACCESS_ENDED='VIEWER_ACCESS_ENDED';
+function viewerAccessEnded(){
+  const error=new Error('المحل غير متاح للاطلاع. اطلب رمز مشاركة صالحًا من صاحب المحل.');
+  error.code=VIEWER_ACCESS_ENDED;
+  return error;
+}
+
 export async function readViewerProject(api,id){
   if(typeof id!=='string'||!id)throw Error('تعذر قراءة هوية المحل المشترك.');
   const query=new URLSearchParams({id:`eq.${id}`,archived_at:'is.null',
-    select:'id,name,project_number,currency,subscription_status',limit:'2'});
+    select:'id,name,project_number,currency,subscription_status,subscription_expires_at',limit:'2'});
   const rows=await api.request(`/rest/v1/sharikx2_projects?${query}`,{cache:'no-store'});
+  if(Array.isArray(rows)&&rows.length===0)throw viewerAccessEnded();
   const project=Array.isArray(rows)&&rows.length===1?rows[0]:null;
-  if(project?.id!==id||typeof project.name!=='string'||!(/^[A-Z]{3}$/.test(project.currency??''))||
-     project.subscription_status==='suspended')throw Error('هذا المحل غير متاح للاطلاع. تحقق من صلاحية المشاركة.');
+  if(project?.id!==id||typeof project.name!=='string'||!(/^[A-Z]{3}$/.test(project.currency??'')))
+    throw Error('تعذر التحقق من بيانات المحل المشترك.');
+  if(project.subscription_status==='suspended')throw viewerAccessEnded();
   return project;
 }
-
 /** Owners require explicit project-scoped server metadata. Viewer stays read-only. */
 export async function projectAccountingVersion(api,projectId,role){
   if(role!=='owner')return null;

@@ -4,7 +4,7 @@ import {INVOICE_DISCOUNT,invoiceAdjustmentDraft} from './owner-invoice-adjustmen
 
 const row=(label,value)=>`<div class="op-row"><span>${escape(label)}</span><b>${escape(money(value,2))}</b></div>`;
 
-export function openOwnerInvoiceAdjustment({context,action,sheet,error,onSubmit,offline=false}){
+export function openOwnerInvoiceAdjustment({context,action,sheet,error,onSubmit,onCancel,offline=false}){
  const {purchase,invoice,history,projectId,supplierId}=context;
  const discount=action===INVOICE_DISCOUNT;
  const title=discount?'خصم على فاتورة':'إرجاع أصناف من الفاتورة';
@@ -23,7 +23,7 @@ export function openOwnerInvoiceAdjustment({context,action,sheet,error,onSubmit,
   sheet(title,heading+fields,[['مراجعة الأثر',dialog=>{
    draftInputs={amount:dialog.querySelector('[name=amount]')?.value,reason:dialog.querySelector('[name=reason]')?.value,quantities:[...dialog.querySelectorAll('[data-invoice-quantity]')].map(input=>input.value)};
    try{review(invoiceAdjustmentDraft({...context,...draftInputs,action}));}catch(failure){error(dialog,failure.message);}
-  }]]);
+  }],...(onCancel?[['رجوع لحساب المورد',onCancel]]:[])]);
  }
 
  function review(draft){

@@ -29,6 +29,23 @@ test('identity drift after device verification and the central metadata gate pre
  await assert.rejects(api.uploadReceiptObject(intent,file),error=>error.code==='RECEIPT_DEVICE_CHANGED');assert.equal(calls,0);
  api.assertDeviceWrite=async()=>{throw Error('other controlling device');};await assert.rejects(api.linkReceipt(intent),/other controlling device/);assert.equal(calls,0);
 });
+test('opening owner path can link a purchase photo with its scoped device while viewer scope takes precedence',async()=>{
+ const api=client(),purchase={...target,kind:'purchase'},intent=newReceiptUpload(purchase,userId,await receiptDigest(file),null);
+ const deviceId='web-v1-'+userId;
+ const ownerPathDevice={projectId,mode:'owner',identityStorage:{getItem:()=>deviceId}};
+ api.clearDeviceContext();const writes=[];
+ api.assertDeviceWrite=async(id,context)=>{assert.equal(id,projectId);assert.equal(context,ownerPathDevice);return deviceId;};
+ api.fetch=async(path,options)=>{
+  if(path==='/auth/v1/user')return {id:userId};
+  writes.push({path,options});return [{id:recordId,project_id:projectId,receipt_path:intent.path,status:'unpaid'}];
+ };
+ assert.deepEqual(await api.linkReceipt(intent,ownerPathDevice),{value:intent.path});
+ assert.equal(writes.length,1);
+ assert.deepEqual(JSON.parse(writes[0].options.body),{receipt_path:intent.path});
+ api.setDeviceContext({projectId,mode:'viewer'});
+ await assert.rejects(api.linkReceipt(intent,ownerPathDevice),{code:'RECEIPT_OWNER_REQUIRED'});
+ assert.equal(writes.length,1);
+});
 test('malformed/empty/wrong-column acknowledgements never certify linking',async()=>{
  const api=client(),intent=newReceiptUpload(target,userId,await receiptDigest(file),null);
  for(const rows of [[],[{}],[{id:recordId,project_id:projectId,receipt_path:'other'}],[{id:recordId,project_id:userId,receipt_path:intent.path}]]){api.request=async()=>rows;await assert.rejects(api.linkReceipt(intent));}

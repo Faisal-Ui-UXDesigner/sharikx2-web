@@ -55,6 +55,20 @@ export function approvalDetails(event){
  });
  return freeze({event:copy,at:copy.occurred_at,cutoff:copy.snapshot.review.cutoff_at??null,retained:amounts.retained??null,result:amounts,partners});
 }
+export function ownerApprovalReviewPeriod(state,end){
+ const cutoff=auditInstant(end);
+ if(cutoff===null||!Array.isArray(state?.finance_events))return null;
+ let start=null,latest=-Infinity;
+ for(const event of state.finance_events){
+  if(event?.kind!=='approve')continue;
+  const value=event.snapshot?.review?.cutoff_at;
+  const instant=auditInstant(value);
+  if(instant===null||instant>=cutoff)return null;
+  if(instant>latest){start=value;latest=instant;}
+ }
+ return {start,end};
+}
+
 export function ownerApprovalHistory(state,projectId){
  if(state?.project_id!==projectId)throw Error('سجل الاعتمادات لا يخص المحل الحالي');
  if(!Array.isArray(state.finance_events))throw Error('سجل الاعتمادات غير متاح في قراءة الخادم الحالية');

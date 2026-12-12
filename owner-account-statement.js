@@ -1,5 +1,6 @@
 import {statementModel,movementsForAccount,statementText,financialPeriodLabel} from './statement.js';
-import {financialPeriod,palestineDate} from './financial.js';
+import {financialPeriod,palestineDate,movementLabel} from './financial.js';
+import {expenseCashAmount} from './owner-path-money.js';
 
 const record=value=>value&&typeof value==='object'&&!Array.isArray(value);
 const numeric=value=>['number','string'].includes(typeof value)&&String(value).trim()!==''&&Number.isFinite(Number(value));
@@ -19,6 +20,42 @@ export function ownerStatement(summary,activity,{accountId='',mode='month',today
  if(accountId&&!account)throw Error('الحساب غير موجود ضمن هذا المحل');
  return Object.freeze({model,account:account?structuredClone(account):null,rows:account?movementsForAccount(model,account.id):model.movements,period:financialPeriodLabel(mode,today),range:financialPeriod(mode,today)});
 }
+export function pendingAccountMovements(entries,accounts,{accountId='',mode='month',today=palestineDate()}={}){
+ const {from,to}=financialPeriod(mode,today);
+ const name=id=>accounts.find(account=>account.id===id)?.name||'حساب';
+ return entries.flatMap(({action,values,local,recorded_at})=>{
+  const time=Date.parse(recorded_at);
+  if(!Number.isFinite(time))return [];
+  const day=palestineDate(time);
+  if(from&&day<from||to&&day>to)return [];
+  const line=(id,kind,amount,direction)=>({accountId:id,label:movementLabel(kind),amount,direction});
+  let rows;
+  switch(action){
+   case 'account_rename':
+    rows=[{accountId:values.account_id,label:'تعديل اسم حساب · '+values.expected_name+' ← '+values.name}];break;
+   case 'account_transfer':
+    rows=[line(values.from_account_id,action,values.amount,'out'),line(values.to_account_id,action,values.amount,'in')];break;
+   case 'supplier_payment':
+    rows=values.sources.map(source=>line(source.account_id,action,source.amount,'out'));break;
+   case 'collect_customer':
+    rows=[line(values.account_id,'customer_debt_payment',values.amount,'in')];break;
+   case 'purchase':
+    rows=values.payments.map(payment=>line(payment.account_id,action,payment.amount,'out'));break;
+   case 'expense': {
+    const amount=expenseCashAmount(values);
+    rows=[line(values.account_id,action,amount,'out')];
+    if(['daily_wage','يوميات'].includes(values.category))rows[0].label='يوميات';
+    break;
+   }
+   case 'sale_return':
+    rows=Number(local?.reserve)>0?[line(values.account_id,'sale_refund',local.reserve,'out')]:[];break;
+   default:return [];
+  }
+  return rows.filter(row=>row.accountId&&(!accountId||row.accountId===accountId)&&
+   (row.amount===undefined||numeric(row.amount)&&Number(row.amount)>0)).map(row=>({...row,date:recorded_at,accountName:name(row.accountId)}));
+ });
+}
+
 export function ownerStatementText(project,snapshot,format){
  if(!snapshot.account)return statementText(project.name,snapshot.period,snapshot.model,{amount:format});
  const lines=[`كشف حساب ${snapshot.account.name} — ${project.name||''}`,`الفترة: ${snapshot.period}`,`الرصيد الحالي: ${format(snapshot.account.balance)}`,'الحركات:'];

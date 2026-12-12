@@ -10,7 +10,7 @@ import {openOwnerOperationDetails} from './owner-operation-details-ui.js';
 const amountCap='1000000000000';
 const price=value=>escape(money(value,2));
 const valueRow=(label,value)=>`<div class="op-row"><span>${escape(label)}</span><b>${escape(value)}</b></div>`;
-const eligibleReturn=sale=>!['returned','cancelled','written_off'].includes(sale.status);
+const eligibleReturn=sale=>!['pending','draft','returned','cancelled','written_off'].includes(sale.status);
 const eligibleTransfer=sale=>eligibleReturn(sale)&&Number(sale.debt_amount)>0&&Number(sale.paid_amount)===0&&Math.abs(Number(sale.debt_amount)-Number(sale.total))<0.005;
 const phoneText=person=>person.phone&&!String(person.phone).startsWith('manual-')?person.phone:'';
 
@@ -164,9 +164,9 @@ export function openOwnerCustomerCollection({person,accounts,defaultAccountId,sh
 export function openOwnerDebtCorrection({person,sale,targets=[],sheet,sheetError,onSubmit,onBack}){
  const transfer=!!sale,debt=transfer?sale.debt_amount:person.calculated_debt;
  const title=transfer?'نقل الدين إلى زبون آخر':'شطب دين غير قابل للتحصيل';
- sheet(title,`<div class="transaction-fields"><section class="op-card">${valueRow(person.name,money(debt,2))}
+ const dialog=sheet(title,`<div class="transaction-fields"><section class="op-card">${valueRow(person.name,money(debt,2))}
   <p class="muted small">${transfer?'سينتقل كامل دين هذه المبيعة إلى الزبون المحدد.':'سيقل الدين وتُسجل خسارة تخصم من الربح دون تغيير المخزون أو أرصدة الحسابات.'}</p></section>
-  ${transfer?`<label class="op-field">الزبون الجديد<select name="target"><option value="">اختر الزبون</option>${targets.map(row=>`<option value="${escape(row.id)}">${escape(row.name)}${phoneText(row)?' · '+escape(phoneText(row)):''}</option>`).join('')}</select></label>`:'<label class="op-field">مبلغ الشطب<input name="amount" inputmode="decimal" dir="ltr"></label>'}
+  ${transfer?`<label class="op-field">الزبون الجديد<select name="target"><option value="">اختر الزبون</option>${targets.map(row=>`<option value="${escape(row.id)}">${escape(row.name)}${phoneText(row)?' · '+escape(phoneText(row)):''}</option>`).join('')}</select></label>`:'<label class="op-field">مبلغ الشطب<input name="amount" inputmode="decimal" dir="ltr"></label><p class="muted" data-writeoff-remaining aria-live="polite"></p>'}
   <label class="op-field">${transfer?'سبب نقل الدين':'سبب الشطب'}<input name="reason" required></label></div>`,[
   [transfer?'تأكيد النقل':'تأكيد الشطب وتسجيل خسارة',box=>{
    try{
@@ -183,4 +183,14 @@ export function openOwnerDebtCorrection({person,sale,targets=[],sheet,sheetError
    }catch(error){sheetError(box,['VALUE_REQUIRED','INVALID_NUMBER'].includes(error.message)?'أدخل مبلغًا صالحًا':error.message);}
   }],['رجوع',box=>{box.close();onBack?.();}]
  ]);
+ const input=dialog.querySelector('[name=amount]'),preview=dialog.querySelector('[data-writeoff-remaining]');
+ if(input){
+  const update=()=>{
+   try{
+    const amount=input.value.trim()?debtAmount(input.value,debt):0;
+    preview.textContent='الدين بعد الشطب: '+money(purchaseRemaining(debt,amount),2);
+   }catch{preview.textContent='أدخل مبلغًا لا يتجاوز الدين الحالي.';}
+  };
+  input.addEventListener('input',update);update();
+ }
 }

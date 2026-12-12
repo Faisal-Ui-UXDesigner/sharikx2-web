@@ -22,6 +22,7 @@ import {themeController} from './theme-bootstrap.js';
 import {renderThemeSettings} from './theme-ui.js';
 import {renderFaq} from './faq-ui.js';
 import {renderProjectSharing} from './project-sharing-ui.js';
+import {isViewerInvitation} from './project-sharing.js';
 import {renderDeviceControl} from './device-control-ui.js';
 import {renderDeviceBanner} from './device-banner-ui.js';
 import {renderInventory} from './inventory-ui.js';
@@ -37,7 +38,7 @@ import {openSubscriptionStatus,renderSubscriptionPlans} from './subscription-ui.
 import {renderOwnerPasswordAction} from './owner-password-ui.js';
 import {bindProjectNotificationBell} from './project-notification-bell.js';
 import {createNotificationReadState} from './project-notification-state.js';
-import {rememberProject,forgetProject,savedProject,projectAccountingVersion,registerFirstDevice,loadProjectNumber,readViewerProject} from './project-session.js';
+import {rememberProject,forgetProject,savedProject,projectAccountingVersion,registerFirstDevice,loadProjectNumber,readViewerProject,VIEWER_ACCESS_ENDED} from './project-session.js';
 import {completeGoogleOwnerLogin,googleOwnerCallback,cleanGoogleOwnerCallback} from './owner-google-login.js';
 import {entryFrame} from './entry-ui.js';
 import {mountOwnerPath} from './owner-path-ui.js';
@@ -62,14 +63,14 @@ let releaseShellLayout=()=>{};
 let releaseNotificationBell=()=>{},notificationReadState=createNotificationReadState(),releaseOwnerPath=()=>{};
 bindPwaInstall({root:document.querySelector('#install-action')});
 function notice(message){showToast(message);}
-function entry(loginError){
+function entry(loginError,{viewerEntry,viewerError}={}){
  releaseOwnerPath();releaseOwnerPath=()=>{};
  releaseShellLayout();releaseShellLayout=()=>{};
  releaseNotificationBell();releaseNotificationBell=()=>{};
  notificationReadState=createNotificationReadState();
  epoch++;api.clearDeviceContext();project=null;setCurrency('ILS');forgetProject(sessionStore);
  accountPeriod='month';reportState=createReportState();inventoryViewStore=createInventoryViewStore();resetDebtViews();
- openOnboarding({app,api,storage:sessionStore,loginError,onOpen:(opened,role,options)=>{void openProject(opened,role,options);}});
+ openOnboarding({app,api,storage:sessionStore,loginError,viewerEntry,viewerError,onOpen:(opened,role,options)=>{void openProject(opened,role,options);}});
 }
 async function openProject(opened,role,{restoring=false,initialPage}={}){
  releaseOwnerPath();releaseOwnerPath=()=>{};
@@ -82,16 +83,20 @@ async function openProject(opened,role,{restoring=false,initialPage}={}){
  let version;
  const offlineRestore=restoring&&navigator.onLine===false&&role==='owner'&&opened.accounting_version===2;
  try{
-  if(role==='viewer'){
-   if(restoring||!opened.currency)opened=await readViewerProject(api,opened.id);
-  }else version=offlineRestore?2:await projectAccountingVersion(api,opened.id,role);
+  if(role==='viewer')opened=await readViewerProject(api,opened.id);
+  else version=offlineRestore?2:await projectAccountingVersion(api,opened.id,role);
  }
  catch(error){
   if(!current())return;
+  if(role==='viewer'&&error.code===VIEWER_ACCESS_ENDED){entry(undefined,{viewerError:error.message});return;}
   app.innerHTML='<section class="entry"><h1>تعذر فتح المحل</h1><p role="alert"></p><button class="primary" data-retry-mode>إعادة التحقق</button><button class="outline" data-exit-mode>الرجوع للدخول</button></section>';
   app.querySelector('[role=alert]').textContent=error.message;
   app.querySelector('[data-retry-mode]').onclick=()=>{if(current())void openProject(opened,role,{restoring,initialPage});};
-  app.querySelector('[data-exit-mode]').onclick=()=>{if(current()){api.clearSession();entry();}};
+  app.querySelector('[data-exit-mode]').onclick=()=>{
+   if(!current())return;
+   if(role==='viewer')entry(undefined,{viewerEntry:true});
+   else{api.clearSession();entry();}
+  };
   return;
  }
  if(!current())return;
@@ -104,7 +109,7 @@ async function openProject(opened,role,{restoring=false,initialPage}={}){
   return;
  }
  notificationReadState=createNotificationReadState();project=opened;mode=role;rememberProject(sessionStore,opened,role,api.config.url);
- setCurrency(project.currency);screen=role==='viewer'?'accounts':'cashier';shell();
+ setCurrency(project.currency);screen=role==='viewer'?'accounts':'cashier';shell(role==='viewer');
  if(role==='viewer'){
   if(!restoring)notice('تم الدخول إلى المحل بصلاحية مشاهدة.');
   return;
@@ -119,6 +124,7 @@ async function openProject(opened,role,{restoring=false,initialPage}={}){
   .catch(error=>{if(project?.id===opened.id)notice(error.message);});
 }
 function openWorkspaceMenu(){
+ if(app.querySelector('dialog[open]'))return;
  const viewer=mode==='viewer',dialog=document.createElement('dialog');
  dialog.innerHTML=`<h2>القائمة</h2><div class="menu-list"><button data-go="settings">الإعدادات</button><button ${viewer?'data-leave-shared':'data-logout'}>${viewer?'الخروج من المشروع':'تسجيل الخروج'}</button></div><button data-close class="outline">إغلاق</button>`;
  app.append(dialog);dialog.showModal();dialog.addEventListener('close',()=>dialog.remove());
@@ -131,7 +137,31 @@ function openWorkspaceMenu(){
  };
  else dialog.querySelector('[data-logout]').onclick=()=>{api.clearSession();dialog.remove();entry();};
 }
-function shell(){
+let viewerAccessCheck;
+function verifyViewerAccess(revision){
+ if(viewerAccessCheck?.revision===revision)return viewerAccessCheck.promise;
+ const projectId=project.id;
+ const promise=readViewerProject(api,projectId).then(fresh=>{
+  if(revision!==epoch)return false;
+  project=fresh;
+  setCurrency(fresh.currency);
+  return true;
+ }).catch(error=>{
+  if(revision!==epoch)return false;
+  if(error.code===VIEWER_ACCESS_ENDED){entry(undefined,{viewerError:error.message});return false;}
+  throw error;
+ }).finally(()=>{
+  if(viewerAccessCheck?.revision===revision)viewerAccessCheck=undefined;
+ });
+ viewerAccessCheck={revision,promise};
+ return promise;
+}
+document.addEventListener('visibilitychange',()=>{
+ if(document.visibilityState==='visible'&&project&&mode==='viewer')
+  void verifyViewerAccess(epoch).catch(()=>{});
+});
+
+function shell(viewerVerified=false){
  releaseShellLayout();
  releaseNotificationBell();
  const revision=++epoch;
@@ -146,10 +176,12 @@ function shell(){
   const target=b.dataset.page;
   b.onclick=()=>{if(revision!==epoch||mode==='viewer'&&target==='cashier')return;screen=target;shell();};
  });
- const content=app.querySelector('#content');content.innerHTML='<div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div>';window.scrollTo({top:0,behavior:'instant'});load(content,revision);
+ const content=app.querySelector('#content');content.innerHTML='<div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div>';window.scrollTo({top:0,behavior:'instant'});void load(content,revision,viewerVerified===true);
  renderDeviceBanner({api,container:app.querySelector('.workspace'),project,mode,identityStorage:identityStore,isCurrent:()=>revision===epoch});
 }
-async function load(content,revision){try{
+async function load(content,revision,viewerVerified){try{
+ if(mode==='viewer'&&!viewerVerified&&!await verifyViewerAccess(revision))return;
+ if(revision!==epoch)return;
  if(screen==='settings'){
   content.innerHTML='<h2>الإعدادات</h2>';
   renderThemeSettings({container:content,controller:themeController,isCurrent:()=>revision===epoch});
@@ -161,15 +193,16 @@ async function load(content,revision){try{
  }else if(screen==='faq'){
   renderFaq({container:content,isCurrent:()=>revision===epoch,onBack:()=>{screen='settings';shell();}});
  }else if(screen==='accounts'){
-  let accounts=content;
+  let accounts=content,debtLinks;
   if(mode==='viewer'){
    content.innerHTML=`<div class="viewer-project"><span>${escape(project.name||'المحل')}</span><span class="badge">مشاهدة فقط</span></div>
     <section data-viewer-accounts></section><div class="actions viewer-debt-links"><button type="button" class="outline" data-customers>ديون الزبائن</button><button type="button" class="outline" data-suppliers>حسابات الموردين</button></div>`;
    accounts=content.querySelector('[data-viewer-accounts]');
+   debtLinks=content.querySelector('.viewer-debt-links');
    accounts.innerHTML='<div class="skeleton" role="status" aria-label="جارٍ تحميل الحسابات"></div>';
    for(const section of ['customers','suppliers'])content.querySelector(`[data-${section}]`).onclick=()=>{screen=section;shell();};
   }
-  await renderFinancialAccounts({api,project,container:accounts,isCurrent:()=>revision===epoch,periodMode:accountPeriod,onPeriodChange:value=>{accountPeriod=value;shell();},mode,onTransfer:mode==='owner'&&window.SHARIKX2_CONFIG.transfers===true?()=>openTransfer({api,projectId:project.id,mode,storage:sessionStore,onSaved:shell}):undefined});
+  await renderFinancialAccounts({api,project,container:accounts,isCurrent:()=>revision===epoch,debtLinks,periodMode:accountPeriod,onPeriodChange:value=>{accountPeriod=value;shell();},mode,onTransfer:mode==='owner'&&window.SHARIKX2_CONFIG.transfers===true?()=>openTransfer({api,projectId:project.id,mode,storage:sessionStore,onSaved:shell}):undefined});
   if(revision!==epoch)return;
   renderCurrencySettings({api,container:content,project,mode,isCurrent:()=>revision===epoch,onSaved:shell});
  }else if(['customers','suppliers'].includes(screen)){
@@ -190,11 +223,11 @@ async function load(content,revision){try{
  }else if(screen==='plans'){
   await renderSubscriptionPlans({api,container:content,projectId:project.id,mode,isCurrent:()=>revision===epoch,onBack:()=>{screen='cashier';shell();}});
  }else if(screen==='reports'){
-  await renderReports({api,project,container:content,state:reportState,isCurrent:()=>revision===epoch,headingActions:mode==='viewer'?app.querySelector('[data-heading-actions]'):undefined,onAccounts:()=>{screen='accounts';shell();},onPlans:()=>{screen='plans';shell();}});
+  await renderReports({api,project,container:content,state:reportState,isCurrent:()=>revision===epoch,native:mode==='viewer',onAccounts:()=>{screen='accounts';shell();}});
  }else if(screen==='partners'){
   await renderPartners({api,projectId:project.id,project,storage:sessionStore,container:content,mode,isCurrent:()=>revision===epoch,onSaved:shell,onPlans:()=>{screen='plans';shell();}});
  }else if(screen==='products'){
-  await renderInventory({api,projectId:project.id,project,container:content,headingActions:app.querySelector('[data-heading-actions]'),isCurrent:()=>revision===epoch,mode,onSaved:shell,onPlans:()=>{screen='plans';shell();},viewStore:inventoryViewStore});
+  await renderInventory({api,projectId:project.id,project,container:content,headingActions:app.querySelector(mode==='viewer'?'[data-viewer-page-actions]':'[data-heading-actions]'),isCurrent:()=>revision===epoch,mode,onSaved:shell,onPlans:()=>{screen='plans';shell();},viewStore:inventoryViewStore});
  }else{
   const table=screen==='cashier'?'sales':'products';const select=table==='sales'?'*,customer:sharikx2_customers(name,phone)':'*';let rows=await api.rows(table,project.id,select,0,table==='products'?{active:'eq.true'}:{});if(revision!==epoch)return;let offset=rows.length,hasMore=rows.length===20;
   content.innerHTML=`<h2>${table==='sales'?'سجل المبيعات':'البضاعة'}</h2><p class="muted small">عرض للقراءة فقط — عمليات الإضافة والتعديل قيد التنفيذ.</p><label>بحث في السجلات المحملة<input id="search" type="search" placeholder="ابحث بالاسم أو الرقم"></label><div id="rows"></div><p id="list-error" role="alert"></p><button id="more" class="outline">تحميل المزيد</button>`;
@@ -226,6 +259,10 @@ if(googleOwnerCallback(accessUrl)){
   .then(opened=>openProject(opened,'owner'),error=>entry(error.message));
 }else if(restoredProject&&api.auth&&(!restoredProject.backendScope||restoredProject.backendScope===api.config.url))
  void openProject(restoredProject.project,restoredProject.role,{restoring:true});
-else entry();
+else if(isViewerInvitation(accessUrl)){
+ accessUrl.searchParams.delete('join');
+ history.replaceState(history.state,'',accessUrl);
+ entry(undefined,{viewerEntry:true});
+}else entry();
 if(!window.SHARIKX2_CONFIG&&!offlineScope)notice('تعذر تحميل إعدادات الاتصال؛ اتصل بالإنترنت ثم أعد تحميل التطبيق.');
 if('serviceWorker' in navigator) navigator.serviceWorker.register('./service-worker.js').then(reg=>{reg.addEventListener('updatefound',()=>{const worker=reg.installing;if(!worker)return;worker.addEventListener('statechange',()=>{if(worker.state==='installed'&&navigator.serviceWorker.controller){const button=document.createElement('button');button.className='primary';button.textContent='تحديث التطبيق الآن';button.onclick=()=>{worker.postMessage({type:'SKIP_WAITING'});location.reload();};document.querySelector('#notice')?.append(button);}});});}).catch(()=>notice('تعذر تهيئة التثبيت؛ يمكنك الاستمرار باستخدام المتصفح'));

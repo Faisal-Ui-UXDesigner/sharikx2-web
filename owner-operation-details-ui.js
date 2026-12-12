@@ -2,6 +2,7 @@ import {escape,money,timestamp,status} from './ui.js';
 import {loadOwnerSaleDetails,loadOwnerPurchaseDetails,loadRecordedExpense} from './owner-operation-history.js';
 import {expenseDetailsMarkup} from './expense-details-ui.js';
 import {mountReceiptAction} from './receipt-ui.js';
+import {openReceiptUpload,receiptUploadAction} from './receipt-upload-ui.js';
 import {recordedReceiptPath} from './receipt.js';
 import {decimalSum} from './decimal-sum.js';
 
@@ -48,7 +49,7 @@ function purchaseMarkup(model,returnId){
   ${returnedLines(record.items)||'<p class="muted small">تفاصيل أصناف هذا المرتجع غير متاحة في السجل.</p>'}</section>`).join('')}`;
 }
 
-export function openOwnerOperationDetails({api,owner,projectId,kind,id,returnId,isCurrent=()=>true,onReturn,onSaleLoaded}){
+export function openOwnerOperationDetails({api,owner,projectId,kind,id,returnId,isCurrent=()=>true,onReturn,onSaleLoaded,purchaseAttachments}){
  if(!owner?.isConnected||!isCurrent()||!Object.hasOwn(loaders,kind)||typeof id!=='string'||!id.trim()||owner.querySelector('.owner-operation-dialog'))return;
  const dialog=document.createElement('dialog'),previous=document.activeElement;
  dialog.className='owner-operation-dialog';
@@ -77,7 +78,18 @@ export function openOwnerOperationDetails({api,owner,projectId,kind,id,returnId,
     const receipt=body.querySelector('[data-operation-receipt]');
     const path=kind==='purchases'?model.receiptPath:recordedReceiptPath(model,'expense');
     if(path)mountReceiptAction(receipt,{api,projectId,kind:kind==='purchases'?'purchase':'expense',path,container:dialog,isCurrent:current});
-    else receipt.remove();
+    else if(kind==='purchases'&&purchaseAttachments){
+     const target={projectId,kind:'purchase',recordId:id};
+     const {storage,ownerPathDevice}=purchaseAttachments;
+     const label=receiptUploadAction({mode:'owner',storage,target,existingValue:model.receiptPath,eligible:!['draft','cancelled'].includes(model.status)});
+     if(!label)receipt.remove();
+     else{
+      const attach=document.createElement('button');
+      attach.type='button';attach.className='outline';attach.textContent=label;
+      attach.onclick=()=>{if(current())openReceiptUpload({api,target,mode:'owner',storage,ownerPathDevice,owner:dialog,isCurrent:current,onLinked:load});};
+      receipt.append(attach);
+     }
+    }else receipt.remove();
    }
    body.querySelector('[data-selected-return]')?.focus();
   }catch(error){

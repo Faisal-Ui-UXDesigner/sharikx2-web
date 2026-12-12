@@ -26,6 +26,8 @@ import {openBarcodeScanner} from './barcode-scanner.js';
 import {icon} from './owner-path-icons.js';
 import {openOwnerPassword} from './owner-password-ui.js';
 import {openProjectSharing} from './project-sharing-ui.js';
+import {openReceiptUpload} from './receipt-upload-ui.js';
+import {receiptUploadTarget} from './receipt-upload.js';
 import {projectShareText} from './project-sharing.js';
 import {ownerRecoveryStatus} from './project-recovery.js';
 import {renderCurrencySettings} from './currency-ui.js';
@@ -38,23 +40,27 @@ import {openSubscriptionSubmission} from './subscription-submit-ui.js';
 import {renderMonthlyPlan} from './monthly-plan-ui.js';
 import {openProjectNotifications} from './project-notifications-ui.js';
 import {subscriptionNotice,notificationSignature} from './project-notifications.js';
-import {ownerSaleSubtotal,ownerSaleTotal,ownerSalePayment} from './owner-path-money.js';
+import {ownerSaleSubtotal,ownerSaleTotal,ownerSalePayment,saleCheckoutRejection,ownerExpenseSettlement,expenseCashAmount} from './owner-path-money.js';
 import {decimalSum} from './decimal-sum.js';
 import {transferValues} from './owner-account-manager.js';
 import {openOwnerAccountManager} from './owner-account-manager-ui.js';
 import {renderOwnerAccounts} from './owner-accounts-ui.js';
 import {ownerPartnersMarkup,renderOwnerPartnerHistory} from './owner-partners-ui.js';
 import {offlinePartnerProtocols,offlinePartnerSupported,offlineWithdrawalSettlement,partnerExitDraft,OFFLINE_SHARES,offlineSharesSupported,offlineSharesIntent} from './owner-offline-partners.js';
-import {movementGroups,movements,approvedWithdrawal,exitBalance,partnerMovementValues,partnerMovementReview} from './owner-partner-movements.js';
+import {movementGroups,movements,approvedWithdrawal,exitBalance,partnerMovementValues,partnerMovementReview,exitPaymentReview,partnerAccountEffect} from './owner-partner-movements.js';
 import {mountApprovalLedger} from './owner-approval-ledger-ui.js';
+import {ownerApprovalReviewPeriod} from './owner-approval-history.js';
+import {ownerApprovalAvailability} from './owner-approval-availability.js';
 import {openOwnerApprovals} from './owner-approval-ui.js';
 import {renderOwnerHistory} from './owner-operation-history-ui.js';
+import {ownerReturnRejection} from './owner-sale-return.js';
 import {openOwnerSaleReturn} from './owner-sale-return-ui.js';
 import {renderOwnerPurchase} from './owner-purchase-ui.js';
-import {ownerPurchaseBreakdown,ownerPurchaseSettlementSupported} from './owner-purchase.js';
+import {ownerPurchaseBreakdown,ownerPurchaseSettlementSupported,prefillOwnerPurchaseDraft} from './owner-purchase.js';
 import {isMeasuredUnit} from './sale-quantity.js';
 import {measuredPriceTitle} from './sale-quantity-edit.js';
 import {openSaleQuantityEdit} from './sale-quantity-edit-ui.js';
+import {addScannedSaleLine,saleProductMatches} from './owner-sale-cart.js';
 import {openOwnerSalePicker} from './owner-sale-picker-ui.js';
 import {productListContent} from './product-list-ui.js';
 import {renderOwnerSuppliers} from './owner-suppliers-ui.js';
@@ -192,7 +198,8 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,initialPage,
     const visible=rows.slice(0,limit);
     const markup=visible.map(({action,values,local,recorded_at})=>{
       const amount=action==='sale'?ownerSaleTotal(ownerSaleSubtotal(values.items),values.discount):
-        action==='purchase'?ownerPurchaseBreakdown(values.items,values.fraction_settlement_version===1).total:local?.amount??offlinePaymentAmount(action,values);
+        action==='purchase'?ownerPurchaseBreakdown(values.items,values.fraction_settlement_version===1).total:
+        action==='expense'?expenseCashAmount(values):local?.amount??offlinePaymentAmount(action,values);
       const label=values.category==='daily_wage'?'يوميات':action==='debt_action'?(values.kind==='transfer'?'نقل دين':'شطب دين'):offlineTradeLabel(action);
       return `<article class="op-card offline-trade-operation"><div class="op-row"><b>${e(label)}</b>${amount==null?'':`<bdi>${action==='sale_return'?'≈ ':''}${e(m(amount))}</bdi>`}</div>
         ${catalogProtocols[action]?`<p>${e(values.metadata?.name??values.expected_metadata?.name??values.name)}</p>`:''}
@@ -222,9 +229,9 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,initialPage,
     const sales=offline.details(state,'sale').filter(({data})=>!['draft','pending','cancelled','returned','written_off'].includes(data.status));
     return sales.length?`<section><h3>المبيعات المحفوظة للرجوع</h3>${sales.map(({id,data})=>`<button type="button" class="outline" data-offline-sale="${e(id)}">مرتجع مبيعة #${e(data.sale_number??'')}</button>`).join('')}</section>`:'';
   }
-  function submitCorrection(action,values,basis,done){
+  function submitCorrection(action,values,basis,done,message='حُفظت الحركة بانتظار المزامنة.'){
     return run(()=>offline.enqueue(state,action,values,{},basis),()=>{
-      closeSheet();say('حُفظت الحركة بانتظار المزامنة.');done();
+      closeSheet();say(message);done();
     });
   }
   function queueCashier(action,values,drafts={},target='cashier'){
@@ -339,6 +346,16 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,initialPage,
     void d;
   }
 
+  async function submitSaleRequest(work){
+    try{return await work();}
+    catch(error){
+      const message=saleCheckoutRejection(error);
+      if(!message)throw error;
+      try{state=await guardedLoad();}catch{/* The saved cart remains available for manual refresh. */}
+      throw Error(message);
+    }
+  }
+
   // ---------- pending request (unknown result) ----------
   function pending(){
     const p=state.pending;
@@ -347,7 +364,7 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,initialPage,
     frame('<p class="op-lead">تحقق من نتيجة الطلب السابق قبل إرسال طلب جديد. بياناتك المحفوظة باقية.</p>',
       '<button class="primary" data-check>تحقق الآن</button><button class="outline" data-retry>إعادة إرسال الطلب نفسه</button><button class="ghost" data-cancel>إلغاء الطلب غير المؤكد</button>');
     const refreshDebt=()=>{
-      if(p.action==='supplier_payment'||isInvoiceAdjustment(p.action)){openDebts('suppliers');return true;}
+      if(p.action==='supplier_payment'||isInvoiceAdjustment(p.action)){openDebts('suppliers',p.payload?.values?.supplier_id);return true;}
       if(['collect_customer','debt_action'].includes(p.action)){openDebts('customers',p.payload?.values?.customer_id);return true;}
       return false;
     };
@@ -356,11 +373,11 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,initialPage,
       if(refreshDebt())return;
       if(isCatalog)return reload(page==='purchase'?'purchase':'inventory');
       if(result?.action==='sale')doneSale(result,p.payload?.values);
-      else if(p.action==='purchase')purchaseCompleted();
+      else if(p.action==='purchase')purchaseCompleted(result);
       else reload(page);
     };
     on('[data-check]',()=>run(flow.status,result=>{if(result?.status==='confirmed')confirmed(result.receipt);else reload(page);}));
-    on('[data-retry]',()=>run(flow.retry,confirmed));
+    on('[data-retry]',()=>run(p.action==='sale'?()=>submitSaleRequest(flow.retry):flow.retry,confirmed));
     on('[data-cancel]',()=>run(async()=>{const result=await flow.cancel();if(isCatalog&&result.status==='cancelled')flow.draft(catalogDraftKey,{});return flow.load();},value=>{state=value;render();}));
   }
 
@@ -514,7 +531,7 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,initialPage,
       saveNew:async(payload,editorCurrent)=>{
         if(shouldQueue()){
           await queueCatalog('product_create',{...payload,unit:payload.purchase_unit});
-          return {queued:true};
+          return {queued:true,values:{id:payload.id,name:payload.name,sale_price:payload.default_sale_price,unit:payload.purchase_unit}};
         }
         try{return await catalog.save(payload,editorCurrent);}
         catch(error){
@@ -522,19 +539,16 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,initialPage,
           if(isCurrent()&&catalog.pending().values?.id===payload.id){state=flow.snapshot();render();showError(friendly(error));}
           throw error;
         }
-      },onCreated:result=>result?.queued?onCatalogSaved():catalogCreated(result)});
+      },onCreated:catalogCreated});
   }
-  function catalogCreated(draft){
+  function catalogCreated({values,queued=false}){
     if(!alive()||page!=='inventory')return;
-    const {values}=draft;
     const ready=dailyInventory();
-    sheet('تمت إضافة الصنف',`<section class="op-card"><h3>${e(values.name)}</h3><div class="op-row"><span>سعر البيع</span><b>${m(values.sale_price)}</b></div><div class="op-row"><span>الكمية الحالية</span><b>0 ${e(values.unit)}</b></div></section>`,[
+    sheet(queued?'الصنف بانتظار المزامنة':'تمت إضافة الصنف',`<section class="op-card"><h3>${e(values.name)}</h3><div class="op-row"><span>سعر البيع</span><b>${m(values.sale_price)}</b></div><div class="op-row"><span>الكمية الحالية</span><b>0 ${e(values.unit)}</b></div></section>`,[
       ['تسجيل عملية شراء',()=>{
-        const purchase=flow.draft('purchase');
-        if(!purchase.entry?.product_id&&!purchase.product_id)
-          flow.draft('purchase',{...purchase,version:2,step:0,entry:{product_id:values.id,quantity:'',unit_cost:''}});
-        reload('purchase');
-      }],['إضافة صنف آخر',()=>{closeSheet();void ready.then(()=>{if(alive()&&page==='inventory')app.querySelector('[data-inventory-add]')?.click();});}],['إغلاق',closeSheet]
+        flow.draft('purchase',prefillOwnerPurchaseDraft(flow.draft('purchase'),values.id));
+        if(queued)go('purchase');else reload('purchase');
+      }],['إضافة صنف آخر',()=>{closeSheet();void ready.then(()=>{if(alive()&&page==='inventory')app.querySelector('[data-inventory-add]')?.click();});}],['إغلاق',()=>{closeSheet();if(queued)resumeOffline();}]
     ]);
   }
   function dailyStockCorrection(item){
@@ -870,12 +884,19 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,initialPage,
   const customers=()=>state.operating_customers||(state.debts||[]).filter(d=>d.confirmed&&d.kind==='customer');
   const suppliers=()=>state.operating_suppliers||(state.debts||[]).filter(d=>d.confirmed&&d.kind==='supplier');
   const options=(rows,chosen,empty)=>`${empty?`<option value="">${e(empty)}</option>`:''}${rows.map(r=>`<option value="${e(r.id)}" ${r.id===chosen?'selected':''}>${e(r.name)}</option>`).join('')}`;
+  let lastScannedLine=null;
   function sale(){
-    const items=cart(),pay=flow.draft('payment'),cash=accounts().find(a=>a.type==='cash')||accounts()[0];
-    const chosen=pay.account_id||cash?.id||'',asDebt=!!pay.as_debt&&!pay.composed,composed=!!pay.composed;
+    const items=cart(),pay=flow.draft('payment'),activeAccounts=accounts(),cash=defaultAccount();
+    const chosen=activeAccounts.some(account=>account.id===pay.account_id)?pay.account_id:cash?.id||'';
+    const asDebt=!!pay.as_debt&&!pay.composed,composed=!!pay.composed;
+    const discountEnabled=pay.discount_enabled??Number(pay.discount)>0;
+    const appliedDiscount=discountEnabled?pay.discount||'0':'0';
+    const scanner=app.querySelector('[data-camera-stage] [data-barcode-scanner]');
+    const scanned=items.find(line=>line.product_id===lastScannedLine?.product_id&&line.quantity===lastScannedLine.quantity);
     const subtotal=ownerSaleSubtotal(items);
     frame(`<section class="op-card sale-barcode-panel"><h2>امسح باركود الصنف</h2><div class="sale-camera-stage" data-camera-stage><button type="button" class="outline sale-camera-action" data-scan>${icon('scan')} مسح باركود بالكاميرا</button></div><form class="sale-manual-entry" data-search><input name="q" placeholder="رقم الباركود يدوياً" autocomplete="off" inputmode="numeric" enterkeyhint="go" aria-label="رقم الباركود يدوياً"><button type="submit" class="primary">إضافة الصنف</button></form>
       <button type="button" class="outline" data-owner-sale-picker>اختيار الأصناف من البضاعة</button></section><div class="sale-cart-heading op-row"><h2>الأصناف المضافة</h2><span class="op-pill" aria-label="عدد الأصناف في السلة: ${items.length}">${items.length}</span></div>
+      <p class="muted small" data-cart-feedback role="status" ${scanned?'':'hidden'}>${scanned?`آخر إضافة: ${e(scanned.name)} · الكمية بعدها: <bdi>${e(scanned.quantity)}</bdi>`:''}</p>
       ${items.map((i,n)=>{
         const row=product(i.product_id),unit=row?.product.base_unit,measured=isMeasuredUnit(unit);
         const stale=row&&row.source_token!==i.source_token;
@@ -885,13 +906,20 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,initialPage,
           :`<span class="op-stepper" dir="ltr"><button data-minus="${n}" aria-label="إنقاص">−</button><b>${e(i.quantity)}</b><button data-plus="${n}" aria-label="زيادة">+</button></span>`}</div>`;
       }).join('')||'<p class="muted">السلة فارغة. امسح باركود أو اختر صنفاً.</p>'}
       ${items.length?'<button class="ghost" data-refresh>راجع التغييرات في البضاعة</button>':''}<div data-payment-fields hidden>
-      <div class="sale-checkout-summary op-card" aria-live="polite"><span>${items.length} أصناف · المجموع بعد الخصم</span><b data-checkout-total>${saleTotalLabel(subtotal,pay.discount)}</b></div>
+      <div class="sale-checkout-summary op-card" aria-live="polite"><span>${items.length} أصناف · المجموع بعد الخصم</span><b data-checkout-total>${saleTotalLabel(subtotal,appliedDiscount)}</b></div>
       <h3>طريقة الدفع</h3><div class="sale-checkout-accounts">${accounts().map(a=>{const active=!asDebt&&!composed&&a.id===chosen;return `<button type="button" class="op-chip ${active?'on':''}" aria-pressed="${active}" data-pay="${e(a.id)}">${e(a.name)}</button>`;}).join('')}<button type="button" class="op-chip ${asDebt?'on':''}" aria-pressed="${asDebt}" data-debt>على الحساب</button></div>
       ${Number(state.payment_composition_bridge)===1?`<button class="ghost" data-split>${composed?'مراجعة الدفع الجزئي أو المقسّم':'دفع جزئي أو مقسّم'}</button>`:''}
       ${composed?`<div class="op-card">${(pay.payments||[]).map(x=>`<div class="op-row"><span>${e(accountName(x.account_id))}</span><b>${m(x.amount)}</b></div>`).join('')}${pay.customer_id?`<div class="op-row"><span>الباقي على</span><b>${e(customers().find(c=>c.id===pay.customer_id)?.name||'')}</b></div>`:''}</div>`:''}
-      ${asDebt?`<label class="op-field">الزبون<select name="customer">${options(customers(),pay.customer_id,'اختر الزبون')}</select></label><button class="ghost" data-new-customer>+ إضافة زبون</button>`:''}
-      <div class="op-card sale-checkout-discount">${field('discount','قيمة الخصم',pay.discount||'0','₪')}</div></div>`,
-      items.length?`<div class="op-row"><span class="muted">${items.length} أصناف · المجموع</span><b class="op-big" data-total>${saleTotalLabel(subtotal,pay.discount)}</b></div><button class="primary" data-sale-payment>متابعة للدفع</button>`:'');
+      ${asDebt?`<label class="op-field">الزبون<select name="customer">${options(customers().filter(row=>row.active!==false),pay.customer_id,'اختر الزبون')}</select></label>${!localMode()&&!offline.hasPending()?'<button class="ghost" data-new-customer>+ إضافة زبون</button>':'<p class="muted small">اختر من الزبائن المحفوظين. إضافة زبون تحتاج اتصالًا ومزامنة العمليات.</p>'}`:''}
+      <div class="op-card sale-checkout-discount"><label class="choice"><input type="checkbox" data-discount-enabled ${discountEnabled?'checked':''}><span>إضافة خصم</span></label>
+      ${field('discount','قيمة الخصم',appliedDiscount,currencySymbol(currency()),discountEnabled?'':'disabled')}</div></div>`,
+      items.length?`<div class="op-row"><span class="muted">${items.length} أصناف · المجموع</span><b class="op-big" data-total>${saleTotalLabel(subtotal,appliedDiscount)}</b></div><button class="primary" data-sale-payment>متابعة للدفع</button>`:'');
+    const stage=app.querySelector('[data-camera-stage]');
+    if(scanner){
+      stage.append(scanner);
+      const video=scanner.querySelector('video');
+      if(video.srcObject&&video.paused)video.play().catch(()=>{});
+    }
     app.querySelector('[data-search]').onsubmit=ev=>{ev.preventDefault();if(!busy)find(ev.target.q.value);};
     on('[data-owner-sale-picker]',()=>openOwnerSalePicker({rows:products(),cart:items,sheet,closeSheet,isCurrent:()=>alive()&&page==='sale'&&!busy,
       onConfirm:lines=>{saveCart(lines);closeSheet();render();}}));
@@ -904,12 +932,22 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,initialPage,
     on('[data-pay]',node=>{flow.draft('payment',{...flow.draft('payment'),account_id:node.dataset.pay,as_debt:false,composed:false});reopenPayment();});
     on('[data-debt]',()=>{flow.draft('payment',{...flow.draft('payment'),as_debt:true,composed:false});reopenPayment();});
     on('[data-split]',()=>splitPayment(subtotal,reopenPayment));
-    on('[data-new-customer]',()=>newContact('customer',id=>{flow.draft('payment',{...flow.draft('payment'),customer_id:id});}));
-    on('[data-scan]',()=>openBarcodeScanner({container:app.querySelector('[data-camera-stage]'),inline:true,
-      onDetected:value=>{if(alive()&&page==='sale'&&!busy)find(value,true);},isCurrent:()=>alive()&&page==='sale'&&!busy}));
+    on('[data-new-customer]',()=>newContact('customer',id=>{flow.draft('payment',{...flow.draft('payment'),customer_id:id});},
+      {onBack:reopenPayment,onSaved:reopenPayment}));
+    on('[data-scan]',()=>openBarcodeScanner({container:stage,inline:true,continuous:true,
+      onDetected:value=>find(value,true),isCurrent:()=>alive()&&page==='sale',
+      canDetect:()=>!busy&&!app.querySelector('dialog[open]')}));
     const customer=app.querySelector('[name=customer]');if(customer)customer.onchange=()=>flow.draft('payment',{...flow.draft('payment'),customer_id:customer.value});
     const discount=app.querySelector('[name=discount]');
-    discount.oninput=()=>{flow.draft('payment',{...flow.draft('payment'),discount:discount.value});for(const total of app.querySelectorAll('[data-total],[data-checkout-total]'))total.textContent=saleTotalLabel(subtotal,discount.value);};
+    const discountToggle=app.querySelector('[data-discount-enabled]');
+    const updateDiscount=()=>{
+      if(!discountToggle.checked)discount.value='0';
+      discount.disabled=!discountToggle.checked;
+      flow.draft('payment',{...flow.draft('payment'),discount:discount.value,discount_enabled:discountToggle.checked});
+      for(const total of app.querySelectorAll('[data-total],[data-checkout-total]'))total.textContent=saleTotalLabel(subtotal,discount.value);
+    };
+    discount.oninput=updateDiscount;
+    discountToggle.onchange=()=>{updateDiscount();if(discountToggle.checked)discount.focus();};
     on('[data-refresh]',()=>run(localMode()?flow.offlineCached:guardedLoad,v=>{
       state=v;render();
       const current=cart();
@@ -932,8 +970,10 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,initialPage,
         return fail('تغيّر رصيد صنف في السلة. ارجع وراجع الكميات قبل إتمام البيع.');
       let split;
       if(composed){
+        if(pay.split_draft)return fail('راجع مسودة الدفع المقسّم واضغط حفظ طريقة الدفع قبل إتمام البيع.');
+        if(Number(state.payment_composition_bridge)!==1)return fail('الدفع المقسّم يحتاج تحديث الخادم. السلة محفوظة.');
         try{split=ownerSalePayment(total,pay.payments||[],pay.customer_id,accounts());}catch(error){return fail(error.message);}
-        values.payments=pay.payments||[];if(split.debt>0)values.customer_id=pay.customer_id;values.as_debt=false;
+        values.payments=pay.payments||[];if(pay.customer_id)values.customer_id=pay.customer_id;values.as_debt=false;
       }
       else if(asDebt){const id=customer?.value||'';if(!id)return fail('اختر الزبون للمبيعة على الحساب');values.customer_id=id;}
       else{if(!accounts().some(account=>account.id===chosen))return fail('اختر طريقة دفع متاحة.');values.account_id=chosen;}
@@ -941,10 +981,11 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,initialPage,
       if(localMode()||offline.hasPending())return run(()=>offline.enqueue(state,'sale',values,{cart:{items:[]},payment:{account_id:chosen}}),()=>{
         closeSheet();doneSale({status:'queued_offline',total,paid_amount:split?.paid??(asDebt?0:total),debt_amount:split?.debt??(asDebt?total:0)},values);
       });
-      run(()=>flow.command('sale',values),receipt=>{closeSheet();saveCart([]);flow.draft('payment',{account_id:chosen});doneSale(receipt,values);});
+      run(()=>submitSaleRequest(()=>flow.command('sale',values)),receipt=>{closeSheet();saveCart([]);flow.draft('payment',{account_id:chosen});doneSale(receipt,values);});
     };
     on('[data-sale-payment]',()=>{
-      const d=sheet('مراجعة الدفع','',[['إتمام البيع',finish],['رجوع',()=>d.close()]]);
+      const confirm=localMode()||offline.hasPending()?'حفظ بانتظار المزامنة':'إتمام البيع';
+      const d=sheet('مراجعة الدفع','',[[confirm,finish],['رجوع',()=>d.close()]]);
       d.classList.add('sale-checkout-sheet');
       d.querySelector('[data-sheet-action="0"]').dataset.finish='';
       d.querySelector('.op-sheet-body').prepend(fields);fields.hidden=false;
@@ -953,15 +994,36 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,initialPage,
   }
   function find(value,scanned=false){
     value=String(value||'').trim();if(!value)return;
-    const exact=products().find(r=>r.product.barcode===value);if(exact)return saleItem(exact.product.id,-1);
+    const exact=products().find(r=>r.product.active!==false&&r.product.barcode===value);
+    if(exact)return scanned?scanSaleProduct(exact):saleItem(exact.product.id,-1);
     const pending=offline.purchaseProducts(state).find(row=>row.product.barcode===value&&offline.pendingPurchases().has(row.product.id));
     if(pending)return pendingSaleStock(pending.product.name);
     if(scanned)return unregistered(value);
-    const needle=value.toLowerCase(),matches=products().filter(r=>`${r.product.name} ${r.product.barcode||''}`.toLowerCase().includes(needle));
+    const matches=products().filter(r=>r.product.active!==false&&saleProductMatches(r.product,value));
     if(matches.length===1)return saleItem(matches[0].product.id,-1);
     if(matches.length){const d=sheet('نتائج البحث',matches.map(r=>`<button class="op-line" data-pick="${e(r.product.id)}">${productListContent(r.product)}</button>`).join(''),[['العودة للبيع',closeSheet],['الصنف غير موجود',()=>{closeSheet();unregistered(value);}]]);
       d.querySelectorAll('[data-pick]').forEach(b=>b.onclick=()=>{closeSheet();saleItem(b.dataset.pick,-1);});return;}
     unregistered(value);
+  }
+  function scanSaleProduct(row){
+    const {product:p}=row;
+    if(!(row.confirmation||row.purchased)||dec(p.quantity_pieces)<=0)return saleItem(p.id,-1);
+    const previous=cart().find(line=>line.product_id===p.id);
+    const add=quantity=>{
+      const latest=product(p.id);
+      if(!latest)throw Error('الصنف غير متاح الآن.');
+      const next=addScannedSaleLine(cart(),latest,quantity);
+      lastScannedLine=next.line;saveCart(next.items);render();
+    };
+    try{
+      const price=number(previous?.unit_sale_price??p.default_sale_price,2,'1000000000000');
+      if(!isMeasuredUnit(p.base_unit))return add('1');
+      const remaining=decimalSum([p.quantity_pieces,-dec(previous?.quantity??0)]);
+      if(remaining<.001)return showError('وصلت للكمية المتاحة من الصنف.');
+      return openSaleQuantityEdit({owner:app,mode:'owner',isCurrent:()=>alive()&&page==='sale',startEmpty:true,
+        line:{id:p.id,name:p.name,unit:p.base_unit,quantity:.001,price,stock:remaining},
+        onApply:next=>add(next.quantity)});
+    }catch(error){showError(error.message);}
   }
   function unregistered(value){
     sheet('هذا الباركود غير مسجّل عندك',`<p class="muted">أضف الصنف لتكمل البيع. الأصناف الموجودة في السلة محفوظة.</p><p dir="ltr"><b>${e(value)}</b></p>`,
@@ -973,16 +1035,18 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,initialPage,
     ]);
   }
   function saleItem(id,index,calculatorOnly=false){
-    const row=product(id);if(!row)return showError('الصنف غير متاح الآن');const p=row.product;
+    const row=product(id);if(!row||row.product.active===false)return showError('الصنف غير متاح الآن');const p=row.product;
     if(dec(p.quantity_pieces)<=0&&offline.pendingPurchases().has(id))return pendingSaleStock(p.name);
     if(!row.confirmation&&!row.purchased)return sheet(`${p.name}: رصيده بانتظار التأكيد`,'<p class="muted">راجع رصيد الصنف وأكّده حتى تبدأ تبيعه. باقي الأصناف المؤكدة والمتاحة تقدر تبيعها بشكل عادي.</p>',[['راجع وأكّد الرصيد',()=>{closeSheet();openGoods('sale',p.barcode);}],['العودة للبيع',closeSheet]]);
     if(dec(p.quantity_pieces)<=0)return sheet(`${p.name}: لا توجد كمية متاحة للبيع`,'<p class="muted">رصيد هذا الصنف مؤكد، لكن الكمية المتاحة الآن صفر</p>',[['تسجيل فاتورة شراء',()=>{
       flow.draft('purchase_origin',{return_to:'sale'});
       const draft=flow.draft('purchase');
-      if(!draft.entry?.quantity&&!draft.entry?.unit_cost)flow.draft('purchase',purchaseProductDraft(draft,id));
+      flow.draft('purchase',prefillOwnerPurchaseDraft(draft,id));
       go('purchase');
     }],['العودة للبيع',closeSheet]]);
-    const items=cart(),prev=index<0?null:items[index];
+    const items=cart();
+    if(index<0)index=items.findIndex(item=>item.product_id===id);
+    const prev=items[index];
     const measured=isMeasuredUnit(p.base_unit),unit=currencySymbol(currency());
     const priceLabel=measured?measuredPriceTitle(p.base_unit):'سعر البيع';
     const calculator=(qty,price,onApply)=>openSaleQuantityEdit({owner:app,mode:'owner',isCurrent:()=>alive()&&page==='sale',
@@ -992,10 +1056,10 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,initialPage,
     });
     const d=sheet(p.name,`${field('qty','الكمية',prev?.quantity||String(Math.min(1,dec(p.quantity_pieces))),p.base_unit||'#')}${field('price',priceLabel,prev?.unit_sale_price??p.default_sale_price??'',unit)}<small class="muted">المتاح: ${e(p.quantity_pieces)} ${e(p.base_unit||'')}</small>
       ${measured?'<p data-measured-total aria-live="polite"></p><button type="button" class="outline" data-weight-calculator>حاسبة الوزن والكمية</button>':''}`,
-      [['إضافة للسلة',d=>{let count,price;try{count=number(d.querySelector('[name=qty]').value,3,'100000000000');price=number(d.querySelector('[name=price]').value,2,'1000000000000');if(dec(count)<=0||dec(count)>dec(p.quantity_pieces))throw new Error();}
+      [[prev?'حفظ التعديل':'إضافة للسلة',d=>{let count,price;try{count=number(d.querySelector('[name=qty]').value,3,'100000000000');price=number(d.querySelector('[name=price]').value,2,'1000000000000');if(dec(count)<=0||dec(count)>dec(p.quantity_pieces))throw new Error();}
         catch{return sheetError(d,'راجع الكمية والسعر. الكمية لا تتجاوز المتاح.');}
         const item={product_id:id,name:p.name,quantity:count,unit_sale_price:price,source_token:row.source_token};
-        let target=index;items.forEach((x,i)=>{if(x.product_id===id)target=i;});if(target<0)items.push(item);else items[target]=item;saveCart(items);closeSheet();render();}]]);
+        if(index<0)items.push(item);else items[index]=item;saveCart(items);closeSheet();render();}]]);
     if(measured){
       const qty=d.querySelector('[name=qty]'),price=d.querySelector('[name=price]');
       const update=()=>{
@@ -1017,6 +1081,7 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,initialPage,
   }
   let saleConfirmationTimer;
   function doneSale(receipt,sent){
+    lastScannedLine=null;
     const queued=receipt.status==='queued_offline',payments=receipt.payments??sent?.payments;
     const debt=(receipt.as_debt??sent?.as_debt)||(payments?.length===0&&!!sent?.customer_id);
     const partial=receipt.sale_status==='partially_paid'||dec(receipt.paid_amount)>0&&dec(receipt.debt_amount)>0;
@@ -1042,7 +1107,7 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,initialPage,
     if(busy||state?.pending)return say('تحقق من الطلب السابق أولاً');
     if(!cart().length){flow.draft('payment',{});render();return;}
     sheet('بدء مبيعة جديدة؟','<p>بتظل السلة الحالية وطريقة الدفع محفوظتين في المبيعات المعلقة.</p>',[
-      ['علّق وابدأ',()=>{flow.holdSale();closeSheet();render();}],['متابعة المبيعة',closeSheet]
+      ['علّق وابدأ',()=>{flow.holdSale();lastScannedLine=null;closeSheet();render();}],['متابعة المبيعة',closeSheet]
     ]);
   }
   function heldSales(){
@@ -1055,26 +1120,37 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,initialPage,
   // ---------- purchase ----------
   const queuePurchase=()=>localMode()||offline.hasPending();
   const purchaseTarget=()=>flow.draft('purchase_origin').return_to==='sale'?'sale':'cashier';
-  function purchaseCompleted(){
-    const target=purchaseTarget();
+  let purchasePhoto=null;
+  function purchaseCompleted(receipt){
+    const target=purchaseTarget(),photo=purchasePhoto;
+    purchasePhoto=null;
     flow.draft('purchase_origin',{});
     say('تم تسجيل فاتورة الشراء.');
+    if(photo&&receipt?.id&&page==='purchase'){
+      try{
+        const attachment=receiptUploadTarget({projectId:project.id,kind:'purchase',recordId:receipt.id});
+        const current=()=>alive()&&page==='purchase';
+        const dialog=openReceiptUpload({api,target:attachment,mode:'owner',storage:window.sessionStorage,owner:app,ownerPathDevice,
+          initialFile:photo.file,autoUpload:true,isCurrent:current,onClose:()=>{if(current())reload(target);}});
+        if(dialog)return;
+      }catch{say('الفاتورة محفوظة. أرفق الصورة لاحقًا من تفاصيل الفاتورة.');}
+    }
     reload(target);
   }
   const canCreatePurchaseProduct=()=>!catalog.pending().values&&(!queuePurchase()||Number(state.offline_catalog_expenses_bridge)===1);
-  const purchaseProductDraft=(draft,id)=>({...draft,version:2,step:0,entry:{product_id:id,quantity:'',unit_cost:''}});
   function purchase(){
     frame('<section class="owner-purchase" data-owner-purchase></section>','<div data-owner-purchase-actions></div>');
     const container=app.querySelector('[data-owner-purchase]');
     const current=()=>alive()&&page==='purchase'&&container.isConnected&&!busy;
     const pendingProduct=catalog.pending().values&&!queuePurchase()
       ?()=>run(()=>catalog.resume(()=>alive()&&page==='purchase'&&container.isConnected),async draft=>{
-        flow.draft('purchase',purchaseProductDraft(flow.draft('purchase'),draft.values.id));
+        flow.draft('purchase',prefillOwnerPurchaseDraft(flow.draft('purchase'),draft.values.id));
         reload('purchase');
       }):undefined;
     renderOwnerPurchase({container,actions:app.querySelector('[data-owner-purchase-actions]'),projectId:project.id,
       products:offline.purchaseProducts(state),suppliers:suppliers(),accounts:accounts(),draft:flow.draft('purchase'),
       settlementSupported:ownerPurchaseSettlementSupported(state),canCreateProduct:canCreatePurchaseProduct(),pendingProduct,
+      photo:purchasePhoto,onPhotoChange:value=>{purchasePhoto=value;},canAttach:()=>!queuePurchase(),
       saveDraft:value=>flow.draft('purchase',value),isCurrent:current,onNewProduct:openPurchaseCatalogProduct,
       onNewSupplier:()=>newContact('supplier',id=>flow.draft('purchase',{...flow.draft('purchase'),supplier_id:id})),
       onExit:()=>go(purchaseTarget()),onSubmit:values=>queuePurchase()
@@ -1091,7 +1167,7 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,initialPage,
       entryMode:barcode?'scan':'manual',initialBarcode:barcode,
       categoryOptions:businessCategoryOptions({type:readBusinessType(project.id,browserPreferenceStorage()),products:rows}),
       saveNew:async(payload,editorCurrent)=>{
-        const draft=purchaseProductDraft(flow.draft('purchase'),payload.id);
+        const draft=prefillOwnerPurchaseDraft(flow.draft('purchase'),payload.id);
         if(queuePurchase()){
           await offline.enqueue(state,'product_create',{...payload,unit:payload.purchase_unit},{purchase:draft});
           return {queued:true};
@@ -1150,8 +1226,9 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,initialPage,
     });
     on('[data-statement]',node=>{selectedPartner=node.dataset.statement;partnerExpanded=false;go('statement');});
     on('[data-backp]',()=>go('profits'));
-    on('[data-approve]',()=>prepareFinance({},'approve'));
+    on('[data-approve]',reviewPeriodApproval);
     on('[data-move]',node=>partnerMovement(node.dataset.move));
+    on('[data-partner-total-info]',()=>sheet('صافي حساب الشريك','<p>قيمة إجمالية محسوبة من أرصدة الشريك في الخادم. لكل من رأس المال والقروض والأرباح إجراء مستقل، والسحب من الأرباح يكون من الرصيد المعتمد المتاح فقط.</p>',[['تم',closeSheet]]));
     on('[data-partner-withdraw]',()=>partnerMovementForm(partnerId,'profit_withdrawal'));
     on('[data-partner-loss]',()=>sheet('دين الخسارة',`<p>دين الخسارة المتبقي <b>${m(activePartner(partnerId)?.debt)}</b></p>`,[
       ['تسجيل دفعة من الشريك',()=>partnerMovementForm(partnerId,'loss_debt_repayment')],['رجوع',closeSheet]
@@ -1220,7 +1297,7 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,initialPage,
   function partnerMovementForm(id,kind,exit){
     const action=movements[kind],partner=exit?{id,name:(state.partners||[]).find(row=>row.id===id)?.name||exit.name||'الشريك'}:activePartner(id);
     if(!partner||!canRecordPartnerMovement())return;
-    const available=accounts().filter(row=>row.active!==false),remaining=exitBalance(exit);
+    const available=accounts(),remaining=exitBalance(exit);
     if(exit&&!remaining)return;
     if(kind==='profit_withdrawal'&&!approvedWithdrawal(partner))return;
     const balance=exit?Math.abs(remaining):kind==='profit_withdrawal'?approvedWithdrawal(partner):partner[action.field];
@@ -1230,8 +1307,9 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,initialPage,
     const draftKey=`partner_movement:${kind}:${id}`,saved=flow.draft(draftKey);
     const queued=()=>localMode()||offline.hasPending()&&offlinePartnerSupported(state,kind);
     const settlement=kind==='profit_withdrawal'&&offlineWithdrawalSettlement(state);
+    const selectedAccount=available.some(row=>row.id===saved.accountId)?saved.accountId:defaultAccount()?.id;
     sheet(title+' — '+partner.name,`<div class="transaction-fields"><section class="op-card"><div class="op-row"><span>${label}</span><b>${m(balance)}</b></div>${action?`<p class="muted small">${action.description}</p>`:''}</section>
-      <fieldset class="transaction-account-options"><legend>${incoming?'الإيداع في':'الدفع من'}</legend>${available.map(account=>`<label class="choice"><input type="radio" name="account" value="${e(account.id)}" ${account.id===(saved.accountId||defaultAccount()?.id)?'checked':''}><span>${e(account.name)}${queued()&&!incoming&&account.balance!=null?` · المتاح ${e(m(account.balance))}`:''}</span></label>`).join('')}</fieldset>${field('amount','المبلغ',saved.raw||'','₪')}</div>`,
+      <fieldset class="transaction-account-options"><legend>${incoming?'الإيداع في':'الدفع من'}</legend>${available.map(account=>{const balance=partnerAccountEffect(account,0,false)?.before;return `<label class="choice"><input type="radio" name="account" value="${e(account.id)}" ${account.id===selectedAccount?'checked':''}><span>${e(account.name)}${!incoming&&balance!=null?` · المتاح ${e(m(balance))}`:''}</span></label>`;}).join('')}</fieldset>${field('amount','المبلغ',saved.raw||'',currencySymbol(currency()))}</div>`,
       [['مراجعة الحركة',d=>{
         try{
           const accountId=d.querySelector('[name=account]:checked')?.value,raw=d.querySelector('[name=amount]').value;
@@ -1243,6 +1321,7 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,initialPage,
             sheet('مراجعة الحركة',`<section class="op-card"><b>${e(title)} · ${e(partner.name)}</b><bdi>${e(m(amount))}</bdi>
               <p>${e(available.find(account=>account.id===accountId)?.name||'')}</p>
               ${settlement?`<small>المدفوع ${e(m(cash))} · الكسور المتروكة للمحل ${e(m(decimalSum([amount,-cash])))}</small>`:''}
+              ${partnerPaymentEffect(accountId,cash,incoming)}
               <p class="muted small">${incoming?'المبلغ الداخل يصبح متاحًا بعد المزامنة.':'يُحجز المبلغ المدفوع من الحساب عند الحفظ.'}</p></section>`,
               [['حفظ بانتظار المزامنة',()=>run(()=>offline.enqueue(state,kind,result.values,{[draftKey]:{}}),()=>{
                 closeSheet();say('حُفظت حركة الشريك بانتظار المزامنة.');go(back);
@@ -1253,12 +1332,19 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,initialPage,
         }catch(error){sheetError(d,error.message);}
       }],['رجوع',()=>{if(exit)closeSheet();else partnerMovement(id);}]]);
   }
+  function partnerPaymentEffect(accountId,cash,incoming){
+    const effect=partnerAccountEffect(accounts().find(account=>account.id===accountId),cash,incoming);
+    return effect?`<p class="muted small">رصيد حساب الدفع <bdi>${e(m(effect.before))}</bdi> قبل الحركة، و<bdi>${e(m(effect.after))}</bdi> بعدها.</p>`:'';
+  }
   function financeReview(preview){
     if(preview.kind==='partner_entry')return partnerEntryReview(preview);
     const plan=preview.plan||{},values=preview.values||{},kind=preview.kind,name=pid=>(state.partners||[]).find(p=>p.id===pid)?.name||(state.profit?.partners||[]).find(p=>p.id===pid)?.name||'';
     const movement=partnerMovementReview(preview,activePartner(values.partner_id));
     const line=(label,value)=>`<div class="op-row"><span>${e(label)}</span><b>${m(value)}</b></div>`;
+    const exitPayment=kind==='exit_payment'?exitPaymentReview(state.profit?.exit_balances?.find(exit=>exit.partner_id===values.partner_id),values.amount):null;
+    const blocked=movement?.blocked||exitPayment?.blocked;
     const origin=kind===SUPPLIER_COST_DISCOUNT?'suppliers':kind==='approve'?'accounts':page==='statement'&&kind!=='exit'?'statement':'profits';
+    const reviewPeriod=kind==='approve'?ownerApprovalReviewPeriod(state,preview.cutoff_at):null;
     let body=`<h2>مراجعة الحسابات قبل التأكيد</h2><p class="muted small">${e(financeLabel(kind))}</p>`;
     if(kind==='retained_terms'){
       body+=`<section class="op-card"><div class="op-row"><span>نسبة حصة المحل الجديدة</span><b><bdi>${e(values.retained_rate)}%</bdi></b></div><div class="op-row"><span>السقف الجديد</span><b>${m(values.retained_cap)}</b></div></section>`;
@@ -1266,7 +1352,10 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,initialPage,
     if(kind==='approve'){
       const retainedLabel=Number(plan.retained_change)<0?'من حصة المحل لتغطية الخسارة':'أرباح تبقى في المحل';
       const rows=[['صافي نتيجة العمليات قبل الاعتماد',plan.gross_profit],['الأرباح المتاحة قبل حصة المحل',plan.distribution_basis],[retainedLabel,plan.retained_change==null?null:String(plan.retained_change).replace(/^-/,'')],['أرباح تبقى محجوزة للشركاء',plan.reserved_profit],['صافي قيمة المحل عند الاعتماد',plan.net_value]];
-      body=`<h2>مراجعة نتائج الفترة</h2>${preview.cutoff_at?`<p class="muted small">الحركات المشمولة حتى <bdi>${e(timestamp(preview.cutoff_at))}</bdi></p>`:''}
+      body=`<h2>مراجعة نتائج الفترة</h2>
+      <section class="op-card approval-review-card"><h3>الفترة المشمولة</h3>
+      <div class="op-row"><span>البداية</span><b>${reviewPeriod?(reviewPeriod.start?`بعد <bdi>${e(timestamp(reviewPeriod.start))}</bdi>`:'من بداية التسجيل'):'غير متاحة'}</b></div>
+      <div class="op-row"><span>الحسابات حتى</span><b><bdi>${preview.cutoff_at?e(timestamp(preview.cutoff_at)):'غير محفوظ'}</bdi></b></div></section>
       <section class="op-card approval-review-card"><h3>ملخص الفترة</h3>${rows.map(([label,value])=>`<div class="op-row"><span>${label}</span><b>${value==null?'غير محفوظ':m(value)}</b></div>`).join('')}</section>
       ${plan.partners?.length?'<h2>أرصدة الشركاء بعد الاعتماد</h2>':''}${(plan.partners||[]).map(p=>`<section class="op-card approval-review-card"><h3>${e(name(p.id))}</h3>${p.profit_change==null?'':line('التغيّر في رصيده من هذه الفترة',p.profit_change)}<div class="op-row"><span>رصيد الأرباح المعتمدة</span><b>${m(p.prior_profit)}</b></div><div class="op-row"><span>رأس المال</span><b>${openingMoney(p.capital)}</b></div><div class="op-row"><span>دين الخسارة</span><b>${m(p.loss_debt)}</b></div></section>`).join('')}`;
     }
@@ -1279,30 +1368,40 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,initialPage,
     else if(movement){
       body=`<h2>مراجعة ${e(movement.action.title)}</h2><section class="op-card approval-review-card"><h3>${e(name(values.partner_id))}</h3>
       ${line('مبلغ الحركة',movement.amount)}<div class="op-row"><span>${movement.action.incoming?'الإيداع في':'الدفع من'}</span><b>${e(accountName(values.account_id)||'غير متاح')}</b></div>
-      ${movement.settlement?line('المدفوع فعليًا',movement.settlement.cash_amount)+line('فرق الكسور المتروك للمحل',movement.settlement.discount_amount):''}</section>
+      ${movement.settlement?line('المدفوع فعليًا',movement.settlement.cash_amount)+line('فرق الكسور المتروك للمحل',movement.settlement.discount_amount):''}${movement.blocked?'':partnerPaymentEffect(values.account_id,movement.settlement?.cash_amount??movement.amount,movement.action.incoming)}</section>
       <section class="op-card approval-review-card"><h3>${movement.action.balance}</h3>${line('قبل الحركة',movement.before)}${movement.blocked?'<p class="op-warn">المبلغ يتجاوز الرصيد المتاح لهذه الحركة.</p>':line('بعد الحركة',movement.after)}</section>`;
     }else if(kind==='exit'||kind==='shares'){
       const entitlement=preview.exit_entitlement;
-      body=`<h2>${kind==='exit'?'مراجعة خروج الشريك':'مراجعة نسب الربح'}</h2>${kind==='exit'?`<section class="op-card approval-review-card"><h3>${e(name(values.partner_id))}</h3>${line(Number(entitlement)<0?'استحقاق للمحل على الشريك':'استحقاق الخروج للشريك',entitlement==null?null:Math.abs(Number(entitlement)))}<p class="muted small">تُسجَّل الدفعة الفعلية لاحقًا من حساب الشريك السابق.</p></section>`:''}
-      <section class="op-card approval-review-card"><h3>نسب الربح بعد الاتفاق</h3>${(values.shares||[]).map(partner=>`<div class="op-row"><span>${e(name(partner.id))}</span><b><bdi>${e(partner.share)}%</bdi></b></div>`).join('')}</section>`;
-    }else if(kind==='exit_payment'){
-      const remaining=exitBalance(state.profit?.exit_balances?.find(exit=>exit.partner_id===values.partner_id));
-      body+=`<section class="op-card approval-review-card"><h3>${e(name(values.partner_id)||'الشريك السابق')}</h3>${line(remaining<0?'المبلغ المحصّل':'المبلغ المدفوع',values.amount)}<div class="op-row"><span>الحساب</span><b>${e(accountName(values.account_id)||'غير متاح')}</b></div></section>`;
+      body=`<h2>${kind==='exit'?'مراجعة خروج الشريك':'مراجعة نسب الربح'}</h2>${kind==='exit'?`<section class="op-card approval-review-card"><h3>${e(name(values.partner_id))}</h3>${line(Number(entitlement)<0?'استحقاق للمحل على الشريك':'استحقاق الخروج للشريك',entitlement==null?null:Math.abs(Number(entitlement)))}<p class="muted small">اعتماد الخروج يثبّت الاستحقاق فقط. لتسجيل دفعة أو تحصيل، افتح حساب الشريك السابق.</p></section>`:''}
+      <section class="op-card approval-review-card"><h3>نسب الربح بعد الاتفاق</h3><p class="muted small">تسري النسب الجديدة على العمليات اللاحقة للاتفاق.</p>${(values.shares||[]).map(partner=>`<div class="op-row"><span>${e(name(partner.id))}</span><b><bdi>${e(partner.share)}%</bdi></b></div>`).join('')}</section>`;
+    }else if(exitPayment){
+      const {incoming,before,after}=exitPayment;
+      const account=accountName(values.account_id)||'غير متاح';
+      body=`<h2>${incoming?'مراجعة تحصيل من رصيد الخروج':'مراجعة دفعة رصيد الخروج'}</h2><section class="op-card approval-review-card"><h3>${e(name(values.partner_id)||'الشريك السابق')}</h3>
+      ${line(incoming?'المبلغ المحصّل':'المبلغ المدفوع',values.amount)}<div class="op-row"><span>${incoming?'الإيداع في':'الدفع من'}</span><b>${e(account)}</b></div>
+      ${blocked?'':partnerPaymentEffect(values.account_id,values.amount,incoming)}</section>
+      <section class="op-card approval-review-card"><h3>${incoming?'المتبقي للمحل على الشريك':'المتبقي للشريك على المحل'}</h3>
+      ${line('قبل الحركة',before)}${blocked?'<p class="op-warn">حدّث كشف الشريك للتحقق من رصيد الخروج قبل التأكيد.</p>':line('بعد الحركة',after)}</section>`;
     }
-    const label=kind==='approve'?'متابعة الاعتماد':kind==='exit'?'تأكيد خروج الشريك':'تأكيد بعد المراجعة';
-    const priorCutoff=kind==='approve'&&Array.isArray(state.finance_events)
-      ?state.finance_events.filter(event=>event.kind==='approve').map(event=>event.snapshot?.review?.cutoff_at).filter(at=>at&&Number.isFinite(Date.parse(at))).sort((a,b)=>Date.parse(b)-Date.parse(a))[0]??null
-      :undefined;
-    if(kind==='approve'&&priorCutoff!==undefined)body+=`<section class="op-card"><h3>حركات الفترة</h3><p class="muted small">${priorCutoff?'من بعد آخر اعتماد '+e(timestamp(priorCutoff)):'من بداية التسجيل'} · سجل للقراءة، ونتيجة المراجعة من الخادم.</p><div data-approval-review-ledger></div></section>`;
-    frame(body,`<button class="primary" data-commit ${movement?.blocked?'disabled':''}>${label}</button><button class="ghost" data-cancel>إلغاء المراجعة</button>`);
-    if(kind==='approve'&&priorCutoff!==undefined){
+    const label=kind==='approve'?'متابعة الاعتماد':kind==='exit'?'تأكيد خروج الشريك':exitPayment?(exitPayment.incoming?'تأكيد التحصيل':'تأكيد الدفعة'):'تأكيد بعد المراجعة';
+    if(reviewPeriod)body+='<section class="op-card"><h3>حركات الفترة</h3><p class="muted small">نتيجة المراجعة محسوبة على الخادم.</p><div data-approval-review-ledger></div></section>';
+    frame(body,`<button class="primary" data-commit ${blocked?'disabled':''}>${label}</button><button class="ghost" data-cancel>إلغاء المراجعة</button>`);
+    if(reviewPeriod){
       const host=app.querySelector('[data-approval-review-ledger]');
-      mountApprovalLedger({api,host,owner:app,projectId:project.id,isCurrent:()=>alive()&&host.isConnected,review:{start:priorCutoff,end:preview.cutoff_at}});
+      mountApprovalLedger({api,host,owner:app,projectId:project.id,isCurrent:()=>alive()&&host.isConnected,review:reviewPeriod});
     }
-    on('[data-commit]',()=>{if(movement?.blocked)return;if(kind==='approve')return sheet('اعتماد نتائج الفترة؟','<p>راح تعتمد نتائج الفترة حسب المراجعة اللي قدامك.</p>',[['اعتماد النتائج',()=>{closeSheet();commitApproval();}],['رجوع',closeSheet]]);
+    on('[data-commit]',()=>{if(blocked)return;if(kind==='approve')return sheet('اعتماد نتائج الفترة؟','<p>راح تعتمد نتائج الفترة حسب المراجعة اللي قدامك.</p>',[['اعتماد النتائج',()=>{closeSheet();commitApproval();}],['رجوع',closeSheet]]);
       run(flow.commitFinance,()=>{say('تم تسجيل العملية مرة واحدة');if(origin==='suppliers')openDebts('suppliers');else reload(origin);});
     });
     on('[data-cancel]',()=>run(async()=>{await flow.cancel();return flow.load();},v=>{state=v;if(origin==='suppliers')openDebts('suppliers');else{page=origin;render();}}));
+  }
+  function reviewPeriodApproval(){
+    if(busy)return;
+    if(localMode())return say('اعتماد حسابات الفترة يحتاج اتصالًا بالإنترنت.');
+    if(offline.hasPending())return say(offlineTradePendingMessage);
+    const availability=ownerApprovalAvailability(state);
+    if(!availability.available)return say(availability.status);
+    prepareFinance({},'approve');
   }
   function commitApproval(){
     run(async()=>{
@@ -1333,16 +1432,16 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,initialPage,
         return offline.enqueue(state,'account_transfer',{from_account_id:payload.p_from_account_id,to_account_id:payload.p_to_account_id,amount:payload.p_amount,note:payload.p_note});
       }
     }:undefined;
-    openOwnerAccountManager({owner:app,api,project,initialView,accountId,offline:offlineManager,isCurrent:()=>alive()&&page===fromPage&&!busy,
+    openOwnerAccountManager({owner:app,api,project,initialView,accountId,offline:offlineManager,ownerPathDevice,isCurrent:()=>alive()&&page===fromPage&&!busy,
       beforeWrite:async()=>{requireOnlineWrite();const fresh=await guardedLoad();requireOnlineWrite();if(!alive()||page!==fromPage)throw Error('تغيّرت الصفحة؛ لم يُرسل تعديل الحساب');state=fresh;},onSaved:()=>{if(local){say('حُفظت الحركة بانتظار المزامنة.');render();resumeOffline();}else reload(fromPage);}});
   }
   function accountsPage(){
     frame('<section class="owner-accounts" data-owner-accounts></section>');
     void renderOwnerAccounts({container:app.querySelector('[data-owner-accounts]'),api,project,state,
       isCurrent:()=>alive()&&page==='accounts'&&!busy,
-      onApprove:()=>prepareFinance({},'approve'),
+      onApprove:reviewPeriodApproval,
       onHistory:()=>openOwnerApprovals({api,owner:app,state,project,isCurrent:()=>alive()&&page==='accounts'}),
-      localMode:localMode(),pendingAccounts:offline.rows().filter(row=>['account_transfer','account_rename'].includes(row.action)),
+      localMode:localMode(),pendingAccounts:offline.rows(),
       onManage:!localMode()||Number(state.offline_account_names_bridge)===1||Number(state.offline_transfers_bridge)===1?manageAccounts:undefined,
       onEditAccount:!localMode()||Number(state.offline_account_names_bridge)===1?id=>manageAccounts('edit',id):undefined,
       onTransfer:(localMode()?Number(state.offline_transfers_bridge)===1:api.config?.transfers)?id=>manageAccounts('transfer',id):undefined,
@@ -1351,38 +1450,53 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,initialPage,
   function history(){
     const saveSale=saveDetail('sale');
     frame(`<section data-owner-history></section>${offlineSales()}`,'<button class="primary" data-goto>الرجوع للكاشير</button>');
-    void renderOwnerHistory({...historyOptions('full','history','[data-owner-history]'),browse:historyBrowse,
+    void renderOwnerHistory({...historyOptions('full','history','[data-owner-history]'),browse:historyBrowse,purchaseAttachments:{storage:window.sessionStorage,ownerPathDevice},
       onExpenseAmend:ownerExpenseAmend,expenseAmendment:state?.expense_amendment_bridge===1,descriptionAmendment:state?.expense_description_online_bridge===1,
       onSaleLoaded:sale=>saveSale(sale.id,sale),onReturn:Number(state.return_bridge)===1?id=>saleReturn(id):undefined});
     on('[data-goto]',()=>go('cashier'));
   }
   // ---------- operating actions after the start (Android OpeningCollectionFlow.execute) ----------
-  function operating(action,capability,values,done){
+  function operating(action,capability,values,done,confirmedMessage=()=> 'تم الحفظ'){
     if(localMode())return showError('هذه العملية تحتاج اتصالًا بالخادم.');
     if(Number(state?.[capability])!==1)return showError('هذه العملية تحتاج تحديث السيرفر. لم تتغير البيانات.');
-    run(async()=>{const fresh=await flow.load();state=fresh;if(fresh.pending)throw new Error('تحقق من نتيجة الطلب السابق أولاً');if(Number(fresh[capability])!==1)throw Error('هذه العملية تحتاج تحديث السيرفر. لم تتغير البيانات.');return flow.command(action,values);},
-      async receipt=>{say('تم الحفظ');closeSheet();await done?.(receipt);});
+    run(async()=>{
+      const fresh=await flow.load();state=fresh;
+      if(fresh.pending)throw Error('تحقق من نتيجة الطلب السابق أولاً');
+      if(Number(fresh[capability])!==1)throw Error('هذه العملية تحتاج تحديث السيرفر. لم تتغير البيانات.');
+      try{return await flow.command(action,values);}
+      catch(error){
+        const message=action==='sale_return'&&ownerReturnRejection(error);
+        if(message)throw Error(message);
+        throw error;
+      }
+    },
+      async receipt=>{say(confirmedMessage(receipt));closeSheet();await done?.(receipt);});
   }
   const defaultAccount=()=>accounts().find(a=>a.type==='cash')||accounts()[0];
   function expense(){
-    const available=accounts(),defaultId=defaultAccount()?.id;
+    const available=accounts().map(account=>({...account,balance:account.balance??decimalSum([account.opening_balance,account.movement_net])})),defaultId=defaultAccount()?.id;
+    const unit=currencySymbol(currency());
     let reviewed=null;
     const d=sheet('مصروف جديد',`<div data-expense-fields class="transaction-fields">
       <div class="op-card"><h3>نوع الحركة</h3><div class="op-chips">${[['مصروفات','مصروف'],['يوميات','يوميات']].map(([v,l],i)=>`<button type="button" class="op-chip ${i===0?'on':''}" data-type="${v}" aria-pressed="${i===0}">${l}</button>`).join('')}</div>
-      ${field('description','الوصف','','','placeholder="مثال: كهرباء، أجرة، مواصلات"')}${field('amount','المبلغ','','₪')}</div>
-      <fieldset class="transaction-account-options"><legend>الدفع من حساب</legend>${available.map(account=>`<label class="choice"><input type="radio" name="account" value="${e(account.id)}" ${account.id===defaultId?'checked':''}><span>${e(account.name)}</span></label>`).join('')}</fieldset>
-      </div><section data-expense-review class="transaction-fields" hidden></section>`,
+      ${field('description','الوصف','','','placeholder="مثال: كهرباء، أجرة، مواصلات"')}${field('amount','المبلغ','',unit)}</div>
+      <fieldset class="transaction-account-options"><legend>الدفع من حساب</legend>${available.map(account=>`<label class="choice"><input type="radio" name="account" value="${e(account.id)}" ${account.id===defaultId?'checked':''}><span>${e(account.name)}<small class="muted"> · المتاح ${e(m(account.balance))}</small></span></label>`).join('')}</fieldset>
+      <p class="muted" data-expense-balance aria-live="polite"></p></div><section data-expense-review class="transaction-fields" hidden></section>`,
       [['مراجعة المصروف',box=>{
         if(reviewed){
-          if(localMode())return queueCashier('expense',{...reviewed,category:reviewed.category==='يوميات'?'daily_wage':'operating_expense'});
+          if(localMode()||offline.hasPending())return queueCashier('expense',reviewed);
           return operating('expense','expense_bridge',reviewed,()=>reload('cashier'));
         }
         let amount;try{amount=number(box.querySelector('[name=amount]').value,2,'1000000000000');if(dec(amount)<=0)throw new Error();}catch{return sheetError(box,'اكتب مبلغ المصروف');}
         const account=available.find(row=>row.id===box.querySelector('[name=account]:checked')?.value);
         if(!account)return sheetError(box,'اختر حساب الدفع');
+        let settlement;
+        try{settlement=ownerExpenseSettlement(amount,state);}catch(error){return sheetError(box,error.message);}
+        const after=decimalSum([account.balance,-settlement.payable]);
+        if(settlement.payable>0&&after<0)return sheetError(box,'رصيد حساب الدفع لا يكفي للمبلغ.');
         const category=box.querySelector('.op-chip.on').dataset.type,description=box.querySelector('[name=description]').value.trim()||(category==='يوميات'?'يوميات':'مصروف');
-        reviewed={category,description,account_id:account.id,amount};
-        box.querySelector('[data-expense-review]').innerHTML=`<div class="op-card"><h3>مراجعة المصروف</h3><div class="op-row"><span>الوصف</span><b>${e(description)}</b></div><div class="op-row"><span>حساب الدفع</span><b>${e(account.name)}</b></div><div class="op-row"><span>المبلغ</span><b>${e(m(amount))}</b></div></div>`;
+        reviewed={category:category==='يوميات'?'daily_wage':'operating_expense',description,account_id:account.id,amount,...settlement.fields};
+        box.querySelector('[data-expense-review]').innerHTML=`<div class="op-card"><h3>مراجعة المصروف</h3><div class="op-row"><span>نوع الحركة</span><b>${category==='يوميات'?'يوميات':'مصروف'}</b></div><div class="op-row"><span>الوصف</span><b>${e(description)}</b></div><div class="op-row"><span>حساب الدفع</span><b>${e(account.name)}</b></div><div class="op-row"><span>المبلغ الأصلي</span><b>${e(m(amount))}</b></div>${settlement.discount>0?`<div class="op-row"><span>تسوية الكسور</span><b>${e(m(settlement.discount))}</b></div><div class="op-row"><span>المبلغ الفعلي من الحساب</span><b>${e(m(settlement.payable))}</b></div>`:''}<div class="op-row"><span>الرصيد بعد الدفع</span><b>${e(m(after))}</b></div></div>`;
         showReview(true);
       }],['رجوع',()=>{if(!reviewed)return closeSheet();reviewed=null;showReview(false);}]]);
     function showReview(show){
@@ -1391,6 +1505,20 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,initialPage,
       d.querySelector('[data-sheet-error]').hidden=true;
       d.querySelector('[data-sheet-action="0"]').textContent=show?'حفظ المصروف':'مراجعة المصروف';
     }
+    const balanceHint=d.querySelector('[data-expense-balance]');
+    const updateBalance=()=>{
+      balanceHint.textContent='';
+      const account=available.find(row=>row.id===d.querySelector('[name=account]:checked')?.value);
+      try{
+        const amount=number(d.querySelector('[name=amount]').value,2,'1000000000000',true);
+        if(!account||!amount)return;
+        const {payable}=ownerExpenseSettlement(amount,state);
+        const after=decimalSum([account.balance,-payable]);
+        balanceHint.textContent=payable>0&&after<0?'رصيد حساب الدفع لا يكفي للمبلغ.':'الرصيد بعد الدفع: '+m(after);
+        balanceHint.classList.toggle('negative',payable>0&&after<0);
+      }catch{/* Keep incomplete input editable. */}
+    };
+    d.querySelector('[data-expense-fields]').addEventListener('input',updateBalance);
     d.querySelectorAll('[data-type]').forEach(b=>b.onclick=()=>{d.querySelectorAll('[data-type]').forEach(x=>{x.classList.toggle('on',x===b);x.setAttribute('aria-pressed',String(x===b));});});
   }
   function canAdjustInvoice(context,action){
@@ -1403,11 +1531,11 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,initialPage,
     if(!available.length)return showError('ما في أصناف من فواتير المورد لها مخزون متاح.');
     const multi=Number(state.supplier_multi_product_discount)===1;
     const dialog=sheet('خصم تكلفة البضاعة',`<p>${e(context.history.supplier.name)} · الدين المؤكد ${m(context.debt)}</p>
-      ${field('amount','قيمة الخصم','','₪')}<label class="op-field">سبب الخصم<textarea name="reason" maxlength="500"></textarea></label>
+      ${field('amount','قيمة الخصم','',currencySymbol(currency()))}<label class="op-field">سبب الخصم<textarea name="reason" maxlength="500"></textarea></label>
       <fieldset class="transaction-account-options"><legend>الأصناف التي يخصها الخصم</legend>
       ${available.map((product,index)=>`<section class="op-card">
         <label class="choice"><input type="${multi?'checkbox':'radio'}" name="discount-product" value="${index}"><span>${e(product.name)}</span></label>
-        ${multi?`<div data-discount-part hidden>${field('part-'+index,'خصم الصنف','','₪')}</div>`:''}</section>`).join('')}</fieldset>
+        ${multi?`<div data-discount-part hidden>${field('part-'+index,'خصم الصنف','',currencySymbol(currency()))}</div>`:''}</section>`).join('')}</fieldset>
       <label class="choice"><input type="checkbox" name="agreed">راجعت أن الخصم يخص تكلفة الأصناف المختارة</label>`,
       [['مراجعة الخصم',d=>{
         try{
@@ -1437,19 +1565,20 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,initialPage,
   }
   function adjustSupplierInvoice(context,action){
     if(busy||state.pending||page!=='suppliers')return;
+    const reopen=()=>{closeSheet();openDebts('suppliers',context.supplierId);};
     if(action===INVOICE_DISCOUNT&&!state.opening_locked)return showError('ثبّت أرقام البداية قبل تسجيل خصم الفاتورة.');
     try{
       if(!canAdjustInvoice(context,action))throw Error('هذا التعديل يحتاج اتصالًا بالخادم.');
-      openOwnerInvoiceAdjustment({context,action,sheet,error:sheetError,offline:localMode(),onSubmit:values=>{
+      openOwnerInvoiceAdjustment({context,action,sheet,error:sheetError,offline:localMode(),onCancel:reopen,onSubmit:values=>{
         if(localMode()){
           const offlineAction=action===INVOICE_DISCOUNT?INVOICE_DISCOUNT:PURCHASE_RETURN;
-          return submitCorrection(offlineAction,values,context,()=>openDebts('suppliers'));
+          return submitCorrection(offlineAction,values,context,reopen);
         }
         return run(async()=>{
           const fresh=await flow.load();
           if(Number(fresh.supplier_invoice_adjustments_bridge)!==1)throw Error('تعديل الفاتورة يحتاج تحديث الخادم.');
           return flow.command(action,values);
-        },()=>{closeSheet();say(action===INVOICE_DISCOUNT?'تم تسجيل خصم الفاتورة':'تم تسجيل المرتجع');openDebts('suppliers');});
+        },()=>{closeSheet();say(action===INVOICE_DISCOUNT?'تم تسجيل خصم الفاتورة':'تم تسجيل المرتجع');reopen();});
       }});
     }catch(error){showError(friendly(error));}
   }
@@ -1464,15 +1593,15 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,initialPage,
     return debts;
   }
   const debtPendingMarkup=(kind,id)=>offlineDebtPaymentsMarkup(offline.pendingDebt(kind,id),accountName,offline.review());
-  function submitDebtPayment(action,capability,values,done){
-    if(!localMode())return operating(action,capability,values,done);
+  function submitDebtPayment(action,capability,values,done,confirmedMessage){
+    if(!localMode())return operating(action,capability,values,done,confirmedMessage);
     return run(()=>offline.enqueue(state,action,values),()=>{
       closeSheet();
       say('حُفظت الدفعة بانتظار المزامنة.');
       done();
     });
   }
-  function openDebts(kind,customerId){
+  function openDebts(kind,personId){
     if(busy)return;
     if(!['customers','suppliers'].includes(page)){ledgerOrigin=page;ledgerScroll=window.scrollY;}
     else if(debtData)ledgerPositions[page]=window.scrollY;
@@ -1494,11 +1623,13 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,initialPage,
         app.querySelector('[data-debt-retry]')?.removeAttribute('hidden');
         showError(friendly(error));return;
       }
-      state=fresh;debtData=debts;render();window.scrollTo(0,ledgerPositions[kind]);
-      if(kind==='customers'&&customerId&&page==='customers')openCustomerLedger(customerId);
+      state=fresh;debtData=debts;
+      if(kind==='suppliers'&&personId&&!state.pending)debtsPage(kind,personId);else render();
+      window.scrollTo(0,ledgerPositions[kind]);
+      if(kind==='customers'&&personId&&page==='customers')openCustomerLedger(personId);
     });
   }
-  function debtsPage(kind){
+  function debtsPage(kind,personId){
     if(!debtData){
       const supplier=kind==='suppliers';
       frame(`<div class="op-two"><button class="primary" disabled>${supplier?'الحسابات العالقة':'ديون عالقة'}</button><button class="outline" disabled>أرشيف السداد</button></div><div class="op-search debt-search">${icon('search')}<input aria-label="بحث بالاسم أو رقم الجوال" placeholder="بحث بالاسم أو رقم الجوال" disabled></div><section data-debt-loading>${listSkeleton('جارٍ تحميل الحسابات')}</section><button type="button" class="outline" data-debt-retry hidden>إعادة المحاولة</button>`);
@@ -1506,7 +1637,16 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,initialPage,
     }
     if(kind==='suppliers'){
       frame('<section class="owner-suppliers debt-directory-stack" data-owner-suppliers></section>','<button class="outline" data-new>+ إضافة مورد</button>');
-      renderOwnerSuppliers({container:app.querySelector('[data-owner-suppliers]'),api,projectId:project.id,snapshot:debtData,view:supplierView,isCurrent:()=>alive()&&page==='suppliers'&&!busy,offline:localMode(),pendingMarkup:id=>debtPendingMarkup('suppliers',id),onPay:Number(state.supplier_payment_bridge)===1?paySupplier:undefined,readHistory:id=>offline.details(state,'supplier').find(row=>row.id===id)?.data,saveHistory:saveDetail('supplier'),canInvoiceAdjust:canAdjustInvoice,
+      renderOwnerSuppliers({container:app.querySelector('[data-owner-suppliers]'),api,projectId:project.id,snapshot:debtData,view:supplierView,isCurrent:()=>alive()&&page==='suppliers'&&!busy,offline:localMode(),initialSupplierId:personId,
+        purchaseAttachments:{storage:window.sessionStorage,ownerPathDevice},pendingMarkup:id=>debtPendingMarkup('suppliers',id),onPay:Number(state.supplier_payment_bridge)===1?paySupplier:undefined,readHistory:id=>offline.details(state,'supplier').find(row=>row.id===id)?.data,saveHistory:saveDetail('supplier'),canInvoiceAdjust:canAdjustInvoice,
+        supplierRefund:{storage:window.sessionStorage,ownerPathDevice,beforeWrite:async()=>{
+          requireOnlineWrite();
+          const fresh=await guardedLoad();
+          if(fresh.pending)throw Error('تحقق من نتيجة الطلب السابق قبل استرداد الرصيد.');
+        },onSaved:(id,recorded)=>{
+          if(recorded)say('تم تسجيل الاسترداد وإضافته إلى الحساب');
+          openDebts('suppliers',id);
+        }},
         onCostDiscount:Number(state.supplier_adjustment_bridge)===1&&(!localMode()||Number(state.offline_supplier_discounts_bridge)===1)?supplierCostDiscount:undefined,
         onInvoiceAdjust:localMode()?adjustSupplierInvoice:Number(state.supplier_invoice_adjustments_bridge)===1?adjustSupplierInvoice:undefined});
       on('[data-new]',()=>newContact('supplier',()=>openDebts('suppliers')));return;
@@ -1553,7 +1693,10 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,initialPage,
   function collect(person){
     openOwnerCustomerCollection({person,accounts:accounts().filter(account=>account.active!==false),defaultAccountId:defaultAccount()?.id,sheet,sheetError,
       onBack:()=>openCustomerLedger(person.id),
-      onSubmit:values=>submitDebtPayment('collect_customer','collection_bridge',values,()=>openDebts('customers',person.id))});
+      onSubmit:values=>submitDebtPayment('collect_customer','collection_bridge',values,()=>openDebts('customers',person.id),receipt=>{
+        if(receipt.remaining_debt==null||receipt.amount==null)return 'تم تسجيل الدفعة';
+        return Number(receipt.remaining_debt)<=.009?'تم تسديد الدين بالكامل':`تم تسجيل دفعة ${m(receipt.amount)}، المتبقي ${m(receipt.remaining_debt)}`;
+      })});
   }
   function customerCorrection(person,sale){
     const targets=sale?normalizeDebtSnapshot(debtData,'customers').rows.filter(row=>row.id!==person.id&&row.active!==false):[];
@@ -1564,7 +1707,11 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,initialPage,
   function paySupplier(row){
     if(offline.pendingDebt('suppliers',row.id).length)return say('في دفعة محفوظة لهذا المورد. زامنها قبل تسجيل دفعة ثانية.');
     const openPayment=person=>openOwnerSupplierPayment({person,accounts:accounts().filter(account=>account.active!==false),projectId:project.id,sheet,sheetError,isCurrent:()=>alive()&&page==='suppliers',
-      onSubmit:values=>submitDebtPayment('supplier_payment','supplier_payment_bridge',values,()=>openDebts('suppliers'))});
+      onBack:()=>{closeSheet();openDebts('suppliers',row.id);},
+      onSubmit:values=>submitDebtPayment('supplier_payment','supplier_payment_bridge',values,()=>openDebts('suppliers',row.id),receipt=>{
+        if(receipt.remaining_debt==null||receipt.amount==null)return 'تم تسجيل دفعة المورد';
+        return Number(receipt.remaining_debt)<=.009?'تم تسديد دين المورد بالكامل':`تم تسجيل دفعة ${m(receipt.amount)}، المتبقي ${m(receipt.remaining_debt)}`;
+      })});
     run(async()=>{
       if(!localMode()){state=await flow.load();debtData=await readDebts(state);}
       const person=normalizeDebtSnapshot(debtData,'suppliers').rows.find(person=>person.id===row.id);
@@ -1572,31 +1719,66 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,initialPage,
       return person;
     },openPayment);
   }
-  function newContact(kind,created){
+  function newContact(kind,created,{onBack=closeSheet,onSaved}={}){
     const customer=kind==='customer';
     sheet(customer?'زبون جديد':'مورد جديد',`${field('name','الاسم','')}${field('phone','رقم الجوال','','','dir="ltr" inputmode="tel" placeholder="05xxxxxxxx"')}`,
       [['حفظ',d=>{const id=crypto.randomUUID(),value={id,name:d.querySelector('[name=name]').value,phone:d.querySelector('[name=phone]').value};
-        run(()=>{requireOnlineWrite();return customer?api.createCustomer(project.id,value):api.createSupplier(project.id,value);},async()=>{closeSheet();say('تم الحفظ');state=await flow.load();await created?.(id);if(page==='sale'||page==='purchase')render();});}],['رجوع',closeSheet]]);
+        run(()=>{requireOnlineWrite();return customer?api.createCustomer(project.id,value):api.createSupplier(project.id,value);},async()=>{closeSheet();say('تم الحفظ');state=await flow.load();await created?.(id);if(onSaved)onSaved();else if(page==='sale'||page==='purchase')render();});}],['رجوع',onBack]]);
   }
   function splitPayment(subtotal,onSaved){
-    const pay=flow.draft('payment'),draft=pay.split_draft||pay,old=new Map((draft.payments||[]).map(x=>[x.account_id,x.amount]));
+    const pay=flow.draft('payment'),draft=pay.split_draft||pay;
+    const old=new Map((draft.payments||[]).map(x=>[x.account_id,x.amount]));
+    const payable=accounts().filter(account=>account.active!==false);
     let total;try{total=ownerSaleTotal(subtotal,number(pay.discount||'0',2,'1000000000000'));}catch(error){return showError(error.message);}
-    const dialog=sheet('تفاصيل الدفع',`<p class="muted">مجموع المبيعة ${m(total)}. اكتب المبلغ المدفوع من كل حساب. إذا بقي مبلغ، اختر الزبون لتسجيل الباقي عليه.</p>${accounts().map(a=>field(`src-${a.id}`,a.name,old.get(a.id)??'','₪')).join('')}
-      <label class="op-field">الزبون (للباقي)<select name="customer">${options(customers(),draft.customer_id,'بدون — الدفع كامل')}</select></label>`,
-      [['حفظ طريقة الدفع',d=>{const payments=[];
-        try{for(const a of accounts()){const raw=d.querySelector(`[name="src-${CSS.escape(a.id)}"]`).value;if(!raw.trim())continue;const v=number(raw,2,'1000000000000');if(dec(v)>0)payments.push({account_id:a.id,amount:v});}}catch{return sheetError(d,'راجع المبالغ');}
-        const cust=d.querySelector('[name=customer]').value;
-        try{ownerSalePayment(total,payments,cust,accounts());}catch(error){return sheetError(d,error.message);}
-        const next={...flow.draft('payment'),payments,customer_id:cust,composed:true,as_debt:false};delete next.split_draft;
-        flow.draft('payment',next);onSaved();}],['رجوع',onSaved]]);
-    dialog.querySelector('.op-sheet-body').addEventListener('input',()=>{
-      const payments=accounts().map(account=>({account_id:account.id,amount:dialog.querySelector(`[name="src-${CSS.escape(account.id)}"]`).value}));
-      flow.draft('payment',{...flow.draft('payment'),split_draft:{payments,customer_id:dialog.querySelector('[name=customer]').value}});
+    const dialog=sheet('تفاصيل الدفع',`<p class="muted">مجموع المبيعة ${m(total)}. اكتب المبلغ المدفوع من كل حساب، واختر الزبون إذا بقي دين.</p>
+      ${payable.map(a=>field(`src-${a.id}`,a.name,old.get(a.id)??'',currencySymbol(currency()))).join('')}
+      <label class="op-field">الزبون (للباقي)<select name="customer">${options(customers().filter(row=>row.active!==false),draft.customer_id,'بدون — الدفع كامل')}</select></label>
+      ${!localMode()&&!offline.hasPending()?'<button type="button" class="outline" data-split-new-customer>+ إضافة زبون</button>':''}
+      <div class="op-card" aria-live="polite"><div class="op-row"><span>المدفوع الآن</span><b data-split-paid></b></div>
+      <div class="op-row"><span>المتبقي على الزبون</span><b data-split-debt></b></div><p class="muted" data-split-hint></p></div>`,
+      [['حفظ طريقة الدفع',d=>{
+        try{
+          const {payments,customer_id}=readSplit(),sources=parseSplit(payments);
+          ownerSalePayment(total,sources,customer_id,payable);
+          const next={...flow.draft('payment'),payments:sources,customer_id,composed:true,as_debt:false};
+          delete next.split_draft;flow.draft('payment',next);onSaved();
+        }catch(error){sheetError(d,error.message==='INVALID_NUMBER'?'راجع مبالغ الدفع':error.message);}
+      }],['رجوع',onSaved]]);
+    const readSplit=()=>({
+      payments:payable.map(account=>({account_id:account.id,amount:dialog.querySelector(`[name="src-${CSS.escape(account.id)}"]`).value})),
+      customer_id:dialog.querySelector('[name=customer]').value
     });
+    const parseSplit=rows=>rows.flatMap(row=>{
+      if(!row.amount.trim())return [];
+      const amount=number(row.amount,2,'1000000000000');
+      return Number(amount)>0?[{account_id:row.account_id,amount}]:[];
+    });
+    const paint=split=>{
+      const paid=dialog.querySelector('[data-split-paid]'),debt=dialog.querySelector('[data-split-debt]'),hint=dialog.querySelector('[data-split-hint]');
+      try{
+        const result=ownerSalePayment(total,parseSplit(split.payments),split.customer_id,payable,{requireCustomer:false});
+        paid.textContent=m(result.paid);debt.textContent=m(result.debt);
+        hint.textContent=result.debt>0&&!split.customer_id?'اختر الزبون لتسجيل المبلغ المتبقي عليه.':'';
+      }catch(error){
+        paid.textContent=debt.textContent='—';
+        hint.textContent=error.message==='INVALID_NUMBER'?'راجع مبالغ الدفع':error.message;
+      }
+    };
+    dialog.querySelector('.op-sheet-body').addEventListener('input',()=>{
+      const split=readSplit();
+      flow.draft('payment',{...flow.draft('payment'),split_draft:split});paint(split);
+    });
+    const reopen=()=>splitPayment(subtotal,onSaved);
+    dialog.querySelector('[data-split-new-customer]')?.addEventListener('click',()=>{
+      const split=readSplit();flow.draft('payment',{...flow.draft('payment'),split_draft:split});
+      newContact('customer',id=>flow.draft('payment',{...flow.draft('payment'),split_draft:{...split,customer_id:id}}),{onBack:reopen,onSaved:reopen});
+    });
+    paint(readSplit());
   }
   function saleReturn(saleId,customerId){
     const saveSale=saveDetail('sale');
-    const done=()=>customerId?openDebts('customers',customerId):reload('history');
+    const origin=page;
+    const done=()=>customerId?openDebts('customers',customerId):reload(origin==='cashier'?'cashier':'history');
     run(async()=>{
       if(!localMode()){
         const sale=await api.sale(project.id,saleId);
@@ -1608,8 +1790,13 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,initialPage,
       if(!sale)throw Error('افتح تفاصيل المبيعة مرة وأنت متصل قبل تسجيل المرتجع دون اتصال.');
       return sale;
     },sale=>{
-      openOwnerSaleReturn({sale,projectId:project.id,saleId,accounts:accounts().filter(account=>account.active!==false),sheet,sheetError,
-        onSubmit:values=>localMode()?submitCorrection('sale_return',values,sale,done):operating('sale_return','return_bridge',values,done)});
+      openOwnerSaleReturn({sale,projectId:project.id,saleId,accounts:accounts().filter(account=>account.active!==false),sheet,sheetError,onBack:customerId?()=>openCustomerLedger(customerId):undefined,
+        onSubmit:values=>localMode()||offline.hasPending()
+          ?submitCorrection('sale_return',values,sale,done,'حُفظ المرتجع بانتظار المزامنة. ستتحدث الأرصدة المؤكدة بعد المزامنة.')
+          :operating('sale_return','return_bridge',values,done,receipt=>{
+            const refund=receipt.refund_total,remaining=receipt.sale_total_after_return;
+            return 'تم تسجيل المرتجع'+(refund==null?'':' بقيمة '+m(refund))+(remaining==null?'':' · قيمة المبيعة الآن '+m(remaining));
+          })});
     });
   }
   function shareAgreement(exiting){
@@ -1646,7 +1833,12 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,initialPage,
   }
   function reportsPage(){
     frame('<div data-reports></div>');
-    renderReports({api,project,container:app.querySelector('[data-reports]'),state:reportState,headingActions:app.querySelector('[data-heading-actions]'),isCurrent:()=>alive()&&page==='reports',onAccounts:()=>reload('accounts'),pendingCount:offline.rows().length,onPending:showPendingOperations})
+    const cachedReport=offline.details(state,'report',{allowStale:true}).find(row=>row.id==='confirmed')?.data;
+    const save=saveDetail('report');
+    renderReports({api,project,container:app.querySelector('[data-reports]'),state:reportState,
+      headingActions:app.querySelector('[data-heading-actions]'),isCurrent:()=>alive()&&page==='reports',
+      onAccounts:()=>reload('accounts'),pendingCount:offline.rows().length,onPending:showPendingOperations,
+      offline:localMode(),cachedReport,saveReport:report=>save('confirmed',report)})
       .catch(error=>showError(friendly(error)));
   }
 
@@ -1745,7 +1937,7 @@ export function mountOwnerPath({app,api,project,onExit,notice,theme,initialPage,
     };
     const share=async invite=>{
       try{
-        const text=invite?projectShareText(sharing,pin):pin;
+        const text=invite?projectShareText(sharing,pin,window.location):pin;
         if(invite&&typeof navigator.share==='function')await navigator.share({text});
         else if(navigator.clipboard?.writeText){await navigator.clipboard.writeText(text);if(current())say(invite?'تم نسخ الدعوة':'تم نسخ الرمز');}
         else if(current())say('النسخ غير متاح في هذا المتصفح.');

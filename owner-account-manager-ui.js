@@ -3,7 +3,7 @@ import {createOwnerAccountManager,transferValues} from './owner-account-manager.
 import {listSkeleton} from './primary-page-ui.js';
 const dialogs=new WeakMap();
 const actionIcon=kind=>`<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${kind==='edit'?'<path d="m16 3 5 5L9 20H4v-5L16 3Zm-2 2 5 5"/>':'<path d="M3 7h17m-4-4 4 4-4 4M21 17H4m4-4-4 4 4 4"/>'}</svg>`;
-export function openOwnerAccountManager({owner,api,project,beforeWrite,onSaved,isCurrent=()=>true,storage,initialView='list',accountId='',offline}){
+export function openOwnerAccountManager({owner,api,project,beforeWrite,onSaved,isCurrent=()=>true,storage,initialView='list',accountId='',offline,ownerPathDevice}){
  if(!owner?.isConnected||!isCurrent())return;
  const previous=dialogs.get(owner);if(previous?.isConnected){previous.focus();return previous;}
  if(storage===undefined){try{storage=window.localStorage;}catch{storage=null;}}
@@ -12,7 +12,7 @@ export function openOwnerAccountManager({owner,api,project,beforeWrite,onSaved,i
  owner.append(dialog);dialogs.set(owner,dialog);dialog.showModal();dialog.querySelector('h2').focus({preventScroll:true});
  const body=dialog.querySelector('[data-account-body]'),error=dialog.querySelector('[role=alert]');let busy=false,generation=0,accounts=[];
  const current=()=>dialog.isConnected&&isCurrent();
- const manager=offline??createOwnerAccountManager({api,projectId:project.id,storage,beforeWrite:async()=>{await beforeWrite();if(!current())throw Error('تغيّرت الشاشة؛ لم يُرسل تعديل الحساب');}});
+ const manager=offline??createOwnerAccountManager({api,projectId:project.id,storage,ownerPathDevice,beforeWrite:async()=>{await beforeWrite();if(!current())throw Error('تغيّرت الشاشة؛ لم يُرسل تعديل الحساب');}});
  const canTransfer=offline?offline.canTransfer:api.config?.transfers;
  const canRename=offline?offline.canRename:true;
  const close=()=>{if(!busy){generation++;dialog.remove();dialogs.delete(owner);}};

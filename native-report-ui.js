@@ -4,7 +4,7 @@ import {normalizeDebtSnapshot} from './debt-model.js';
 import {openOwnerOperationDetails} from './owner-operation-details-ui.js';
 import {icon} from './icons.js';
 import {reportPeriod} from './reports.js';
-import {loadNativeReport,NATIVE_REPORT_FILTERS} from './native-report.js';
+import {loadNativeReportSource,nativeReport,NATIVE_REPORT_FILTERS} from './native-report.js';
 import {nativeReportState,reportPreset,shiftReportDay} from './native-report-state.js';
 import {palestineDate} from './financial.js';
 import {listSkeleton} from './primary-page-ui.js';
@@ -105,8 +105,10 @@ export function nativeReportSummary(report){
  const note=debt?'حركات الفترة المختارة، وليست إجمالي الدين الحالي. القيمة السالبة في السجل تعني تخفيض الدين.'
   :filter==='صافي الربح'?'المبيعات − تكلفة المباع − المصاريف − اليوميات − شطب الديون + صافي خصومات الموردين. شراء البضاعة وتسديد الديون ليسا مصروف ربح جديدًا.':'';
  return `<section class="panel report-summary"><h2>${filter==='الجميع'?'إحصائيات التقرير':'إحصائيات · '+escape(filter)}</h2><div class="report-metrics">${body}${note?`<p class="muted small">${note}</p>`:''}</div></section>`;
-}export async function renderNativeReports({api,project,container,state,isCurrent=()=>true,headingActions,pendingCount=0,onPending,onAccounts}){
- const token=Symbol();tokens.set(container,token);let generation=0;
+}
+
+export async function renderNativeReports({api,project,container,state,isCurrent=()=>true,headingActions,pendingCount=0,onPending,onAccounts,offline=false,cachedReport,saveReport}){
+ const token=Symbol();tokens.set(container,token);let generation=0,confirmed=cachedReport;
  const mounted=()=>container.isConnected&&tokens.get(container)===token&&isCurrent();
  if(headingActions)headingActions.replaceChildren();
  async function draw(){
@@ -134,10 +136,31 @@ export function nativeReportSummary(report){
    dialog.querySelectorAll('[data-filter]').forEach(button=>button.onclick=()=>{if(current()){tab.type=button.dataset.filter;dialog.remove();void draw();}});
   };
   try{
-   const report=await loadNativeReport(api,project.id,reportPeriod(tab.start,tab.end,!!state.range),tab.type);if(!current())return;
+   const selectedPeriod=reportPeriod(tab.start,tab.end,!!state.range),filter=tab.type;
+   let stale=offline,report;
+   try{
+    if(!offline){
+     const source=await loadNativeReportSource(api,project.id);
+     if(!current())return;
+     report=nativeReport(source,selectedPeriod,filter);
+     confirmed={source,at:new Date().toISOString()};
+     saveReport?.(confirmed);
+    }
+   }catch(error){
+    if(!current())return;
+    if(error?.status===401||error?.status===403){confirmed=null;throw error;}
+    if(!confirmed)throw error;
+    stale=true;
+   }
+   if(!current())return;
+   if(!report){
+    if(!confirmed)throw Error('لا توجد نسخة مؤكدة محفوظة لهذا المشروع. اتصل بالإنترنت لتحميل التقرير.');
+    report=nativeReport(confirmed.source,selectedPeriod,filter);
+   }
    const {from,to,range}=report.period;
    const period=`<bdi dir="ltr">${escape(from)}</bdi>${range?` إلى <bdi dir="ltr">${escape(to)}</bdi>`:''}`;
-   container.querySelector('[data-summary]').innerHTML=`<div class="report-read-status muted small"><span>بيانات مؤكدة · ${period}</span><span>آخر تحميل <bdi>${escape(timestamp(new Date().toISOString()))}</bdi></span></div>`+nativeReportSummary(report)+`<div class="actions report-export"><button type="button" class="outline" data-report-download>تنزيل Excel</button><button type="button" class="outline" data-report-share hidden>مشاركة التقرير</button><p role="status" data-export-status></p></div>`;
+   container.querySelector('[data-summary]').innerHTML=`<div class="report-read-status muted small"><span>${stale?(offline?'نسخة مؤكدة محفوظة · بدون إنترنت':'نسخة مؤكدة محفوظة · تعذّر التحديث'):'بيانات مؤكدة'} · ${period}</span><span>آخر تحميل <bdi>${escape(timestamp(confirmed.at))}</bdi></span>${stale&&!offline?'<button type="button" class="outline" data-refresh-report>إعادة المحاولة</button>':''}</div>`+nativeReportSummary(report)+`<div class="actions report-export"><button type="button" class="outline" data-report-download>تنزيل Excel</button><button type="button" class="outline" data-report-share hidden>مشاركة التقرير</button><p role="status" data-export-status></p></div>`;
+   container.querySelector('[data-refresh-report]')?.addEventListener('click',()=>{if(current())void draw();});
    bindReportExport(container.querySelector('.report-export'),{report,project,current});
    const heading=container.querySelector('[data-report-heading]');heading.hidden=false;heading.textContent=tab.type==='صافي الربح'?'الحركات المؤثرة في صافي الربح':tab.type==='الجميع'?'سجل العمليات':'سجل · '+tab.type;
    const days=container.querySelector('[data-days]');

@@ -89,6 +89,8 @@ try{for(const engine of ['edge','webkit']){
   await page.getByRole('heading',{name:'تم اعتماد الحسابات'}).waitFor();
   assert.equal(await page.evaluate(()=>calls.filter(call=>call.p?.p_action==='commit_finance').length),1);
   assert.equal(await page.locator('[data-export-result]').isVisible(),true);
+  await page.getByRole('button',{name:'تفاصيل الاعتماد',exact:true}).click();
+  await page.getByRole('heading',{name:'تفاصيل الاعتماد المحفوظة'}).waitFor();
   await page.locator('[data-approved-ledger] summary').first().click();
   await page.locator('[data-approved-ledger] [data-approval-operation]').filter({hasText:'مبيعة #2'}).waitFor();
   console.log(`PASS ${engine}: actual owner accounts daily cost/profit and read retry, immutable saved-approval history/names, downloaded valid 18-sheet SpreadsheetML and text share without new RPC/storage, unavailable-history and stale-navigation safety, light/dark 320/390/1440; synthetic only`);

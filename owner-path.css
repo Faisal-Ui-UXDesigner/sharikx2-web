@@ -420,3 +420,7 @@
 :is([data-approved-ledger],[data-approval-ledger-body]) .op-row>span{display:grid;min-width:0;gap:4px}
 :is([data-approved-ledger],[data-approval-ledger-body]) button{min-height:40px;text-align:start;padding:6px 10px;white-space:normal}
 .monthly-plan-hero [data-plan-remaining]{font-size:clamp(26px,6vw,48px)}
+
+@media(max-width:600px){
+ .owner-approvals-dialog[data-approval-receipt]{width:min(100%,560px);max-width:100%;margin:auto auto 0;border-end-start-radius:0;border-end-end-radius:0}
+}

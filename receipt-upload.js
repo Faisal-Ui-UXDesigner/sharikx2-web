@@ -40,7 +40,7 @@ export function newReceiptUpload(target,userId,metadata,expected,requestId=crypt
 }
 
 const sessions=new WeakMap();
-export function createReceiptUpload({api,target,storage,mode,isCurrent=()=>true}){
+export function createReceiptUpload({api,target,storage,mode,ownerPathDevice,isCurrent=()=>true}){
  target=receiptUploadTarget(target);if(mode!=='owner')throw receiptError('RECEIPT_OWNER_REQUIRED','إرفاق الصورة متاح للمالك فقط');
  if(!storage?.getItem||!storage?.setItem||!storage?.removeItem)throw receiptError('RECEIPT_STORAGE_REQUIRED','يلزم تخزين الجلسة لحماية محاولة إرفاق الصورة');
  const key=receiptUploadKey(target);if(!sessions.has(storage))sessions.set(storage,new Map());const flights=sessions.get(storage);
@@ -48,8 +48,8 @@ export function createReceiptUpload({api,target,storage,mode,isCurrent=()=>true}
  const pending=()=>{try{const saved=storage.getItem(key);return saved===null?null:receiptUploadIntent(JSON.parse(saved),target);}catch{throw invalid();}};
  async function checkFile(blob,intent){const meta=await receiptDigest(blob);current();if(meta.sha256!==intent.sha256||meta.size!==intent.size||meta.type!==intent.type)throw receiptError('RECEIPT_FILE_CHANGED','اختر نفس الصورة للمحاولة السابقة؛ لن نستبدلها بصورة أخرى');}
  async function inspect(intent){
-  const owner=await api.receiptOwner(target);current();if(owner!==intent.userId)throw receiptError('RECEIPT_USER_CHANGED','تغيّر حساب الدخول؛ تحقق من الصورة بالحساب الذي بدأ المحاولة');
-  const row=await api.receiptRecord(target);current();
+  const owner=await api.receiptOwner(target,ownerPathDevice);current();if(owner!==intent.userId)throw receiptError('RECEIPT_USER_CHANGED','تغيّر حساب الدخول؛ تحقق من الصورة بالحساب الذي بدأ المحاولة');
+  const row=await api.receiptRecord(target,ownerPathDevice);current();
   if(row.value!==intent.expected&&row.value!==intent.path)throw receiptError('RECEIPT_CONFLICT','تغيّر مرفق السجل؛ لن نستبدل الصورة أو المرجع الموجود');
   if(row.blocked&&row.value!==intent.path)throw receiptError('RECEIPT_RECORD_UNAVAILABLE','لم يعد السجل يقبل مرفقًا جديدًا؛ لا تُعد تسجيل العملية المالية');
   try{const blob=await api.receiptBlob({...target,path:intent.path});await checkFile(blob,intent);return row.value===intent.path?'linked':'uploaded';}
@@ -59,7 +59,7 @@ export function createReceiptUpload({api,target,storage,mode,isCurrent=()=>true}
   current();let intent=pending();
   if(!intent){
    if(!write||!file)throw receiptError('RECEIPT_FILE_REQUIRED','اختر صورة الفاتورة أو الإيصال أولًا');
-   const metadata=await receiptDigest(file);current();const owner=await api.receiptOwner(target);current();const row=await api.receiptRecord(target);current();
+   const metadata=await receiptDigest(file);current();const owner=await api.receiptOwner(target,ownerPathDevice);current();const row=await api.receiptRecord(target,ownerPathDevice);current();
    if(![null,''].includes(row.value))throw receiptError('RECEIPT_ALREADY_ATTACHED','يوجد مرفق أو مرجع محفوظ؛ لن يتم استبداله');
    if(row.blocked)throw receiptError('RECEIPT_RECORD_UNAVAILABLE','هذا السجل لا يقبل صورة جديدة');
    intent=newReceiptUpload(target,owner,metadata,row.value);storage.setItem(key,JSON.stringify(intent));
@@ -72,11 +72,11 @@ export function createReceiptUpload({api,target,storage,mode,isCurrent=()=>true}
   if(globalThis.navigator?.onLine===false)throw receiptError('RECEIPT_OFFLINE','يلزم الاتصال بالإنترنت لرفع الصورة وربطها');
   if(state==='missing'){
    if(!file)throw receiptError('RECEIPT_FILE_REQUIRED','لم تظهر الصورة في المخزن؛ اختر نفس الصورة ثم أعد الرفع بنفس الهوية');
-   await api.uploadReceiptObject(intent,file);current();state=await inspect(intent);current();
+   await api.uploadReceiptObject(intent,file,ownerPathDevice);current();state=await inspect(intent);current();
    if(state==='missing')throw receiptError('RECEIPT_NOT_VERIFIED','لم يتأكد رفع الصورة؛ تحقّق من المحاولة قبل إعادة الرفع');
    if(state==='linked'){storage.removeItem(key);return Object.freeze({state:'linked',path:intent.path});}
   }
-  const ack=await api.linkReceipt(intent);current();if(ack?.value!==intent.path)throw invalid();
+  const ack=await api.linkReceipt(intent,ownerPathDevice);current();if(ack?.value!==intent.path)throw invalid();
   storage.removeItem(key);return Object.freeze({state:'linked',path:intent.path});
  }
  function run(file,write){if(flights.has(key))return flights.get(key);const task=Promise.resolve().then(()=>execute(file,write)).finally(()=>flights.delete(key));flights.set(key,task);return task;}

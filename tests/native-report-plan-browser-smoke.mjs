@@ -30,7 +30,9 @@ try{for(const engine of ['edge','webkit']){
     return [];
    },planUsage:async()=>{if(fail)throw Error('قراءة مرفوضة');return structuredClone(usage);}};
    window.reportState={start:'2026-12-02',range:false};
-   window.showReport=()=>renderNativeReports({api,project,state:reportState,container:document.querySelector('#fixture'),isCurrent:()=>active});
+   window.showReport=(offline=false,useCache=true)=>renderNativeReports({api,project,state:reportState,
+    container:document.querySelector('#fixture'),isCurrent:()=>active,offline,
+    cachedReport:useCache?window.confirmedReport:undefined,saveReport:report=>{window.confirmedReport=report;}});
    window.showPlan=()=>renderMonthlyPlan({api,projectId:project.id,container:document.querySelector('#fixture'),isCurrent:()=>active,onPlans:()=>window.upgraded=true});
    mountOwnerPath({app:document.querySelector('#app'),api,project,notice:()=>{}});
   },ownerState());
@@ -50,7 +52,13 @@ try{for(const engine of ['edge','webkit']){
   await movement.locator('[data-close-movement]').click();
   assert.equal(await movement.count(),0);
   for(const width of [320,390,1440]){await page.setViewportSize({width,height:844});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);}
-  await page.evaluate(()=>{fail=true;return showReport();});assert.match(await report.locator('[role=alert]').innerText(),/قراءة مرفوضة/);assert.equal(await report.locator('[data-report-operation]').count(),0);
+  await page.evaluate(()=>{fail=true;return showReport();});
+  assert.match(await report.locator('.report-read-status').innerText(),/تعذّر التحديث/);
+  assert.equal(await report.locator('[data-report-operation]').count(),50);
+  await page.evaluate(()=>showReport(true));
+  assert.match(await report.locator('.report-read-status').innerText(),/بدون إنترنت/);
+  assert.equal(await report.locator('[data-report-operation]').count(),50);
+  await page.evaluate(()=>showReport(false,false));assert.match(await report.locator('[role=alert]').innerText(),/قراءة مرفوضة/);assert.equal(await report.locator('[data-report-operation]').count(),0);
   await page.evaluate(()=>fail=false);await report.locator('[data-retry-report]').click();await report.locator('.report-net').waitFor();
   // A later tab render wins over a slow previous request.
   await page.evaluate(()=>{hold=true;window.old=showReport();});await page.waitForFunction(()=>releases?.length===11);

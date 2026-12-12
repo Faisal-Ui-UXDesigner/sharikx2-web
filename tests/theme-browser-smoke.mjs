@@ -42,7 +42,7 @@ try{
  await page.reload();await page.waitForFunction(()=>document.documentElement.dataset.theme==='light');
  assert.equal(await page.locator('[data-login]').count(),1);
  // Viewer can change device appearance, without currency write controls.
- await page.evaluate(async()=>{const {Api}=await import('/api.js');Api.prototype.join=async()=>({id:'11111111-1111-4111-8111-111111111111',name:'مشاهدة',currency:'ILS'});Api.prototype.rows=async()=>[];});
+ await page.evaluate(async()=>{const {Api}=await import('/api.js');Api.prototype.join=async()=>({id:'11111111-1111-4111-8111-111111111111',name:'مشاهدة',currency:'ILS'});const request=Api.prototype.request;Api.prototype.request=async function(path,...options){if(path.startsWith('/rest/v1/sharikx2_projects?')&&path.includes('archived_at=is.null'))return [await this.join()];return request.call(this,path,...options);};Api.prototype.rows=async()=>[];});
  await page.locator('[data-viewer]').click();await page.locator('[name=pin]').fill('1234');await page.locator('form [type=submit]').click();await page.locator('[data-menu]').click();await page.locator('[data-go=settings]').click();
  assert.equal(await page.locator('.currency-settings form').count(),0);await page.locator('[data-theme-mode=dark]').click();assert.equal(await page.evaluate(()=>document.documentElement.dataset.theme),'dark');
  // Missing storage still permits appearance changes, with an honest persistence notice.

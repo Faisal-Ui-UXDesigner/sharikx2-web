@@ -64,10 +64,13 @@ export function nativeReport(source,period,filter='الجميع'){
  const summary={...base.summary,customerDebt:decimalSum(customer.filter(row=>row.id.startsWith('sale:')).map(row=>row.amount))};
  return Object.freeze({...base,filter,summary:Object.freeze(summary),rows:Object.freeze(selected.map(row=>Object.freeze(related.has(row.id)?{...row,ledger:Object.freeze(related.get(row.id))}:row))),debt:Object.freeze({newDebt,settled,adjustments:decimalSum([change,-newDebt,settled]),change})});
 }
-export async function loadNativeReport(api,projectId,period,filter){
+export async function loadNativeReportSource(api,projectId){
  if(typeof projectId!=='string'||!projectId.trim())throw Error('المشروع غير صالح');
  const extra=[['sale_payments','account_movements','id,reference_id,amount',{reference_type:'eq.sale',movement_type:'eq.sale',direction:'eq.in'}],['sale_refunds','account_movements','id,reference_id,amount',{reference_type:'eq.sale_return',movement_type:'eq.sale_refund',direction:'eq.out'}],['customer_collections','customer_payments','id,customer_id,amount,paid_at,created_at',{}],['debt_purchase_returns','purchase_returns','id,total,debt_reduction,created_at',{}],['supplier_old_debts','supplier_old_debts','id,supplier_id,amount,description,created_at',{}]];
  const requests=[...REPORT_SOURCE.map(([key,table,select])=>[key,table,key==='supplier_discounts'?'id,supplier_id,amount,paid_at,payment_kind':select,{}]),...extra];
- const source=Object.fromEntries(await Promise.all(requests.map(async([key,table,select,where])=>[key,await api.allRows(table,projectId,select,where)])));
- return nativeReport(source,period,filter);
+ return Object.fromEntries(await Promise.all(requests.map(async([key,table,select,where])=>[key,await api.allRows(table,projectId,select,where)])));
+}
+
+export async function loadNativeReport(api,projectId,period,filter){
+ return nativeReport(await loadNativeReportSource(api,projectId),period,filter);
 }

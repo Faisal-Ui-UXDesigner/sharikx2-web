@@ -1,6 +1,6 @@
 import {escape,money,timestamp} from './ui.js';
 import {financialPeriod,palestineDate} from './financial.js';
-import {ownerStatement,ownerStatementText} from './owner-account-statement.js';
+import {ownerStatement,ownerStatementText,pendingAccountMovements} from './owner-account-statement.js';
 import {listSkeleton} from './primary-page-ui.js';
 
 const dialogs=new WeakMap();
@@ -26,18 +26,11 @@ export function openOwnerAccountStatement({owner,api,project,state,accountId='',
  dialog.querySelector('[data-statement-close]').onclick=close;dialog.addEventListener('cancel',event=>{event.preventDefault();close();});
  const exportsDisabled=value=>dialog.querySelectorAll('footer button').forEach(button=>button.disabled=value||actionBusy);
  function pendingMarkup(today){
-  const {from,to}=financialPeriod(mode,today),selected=selector.value;
-  const name=id=>accounts.find(row=>row.id===id)?.name||'حساب';
-  return pendingAccounts.filter(({values,recorded_at})=>{
-   const day=palestineDate(new Date(recorded_at));
-   return (!from||day>=from)&&(!to||day<=to)&&(!selected||[values.account_id,values.from_account_id,values.to_account_id].includes(selected));
-  }).map(({action,values,recorded_at})=>{
-   const rename=action==='account_rename',label=rename?values.expected_name+' ← '+values.name:name(values.from_account_id)+' ← '+name(values.to_account_id);
-   return `<article class="owner-statement-movement"><span>${rename?'تعديل اسم حساب':'تحويل بين الحسابات'} · ${escape(label)}
-    <small class="muted">${escape(timestamp(recorded_at))} · بانتظار المزامنة</small></span>${rename?'':`<bdi>${escape(money(values.amount,2))}</bdi>`}</article>`;
-  }).join('');
- }
- function drawPending(){
+  return pendingAccountMovements(pendingAccounts,accounts,{mode,today,accountId:selector.value}).map(entry=>
+   `<article class="owner-statement-movement" data-pending-account-movement><span>${escape(entry.accountName)} · ${escape(entry.label)}
+    <small class="muted">${escape(timestamp(entry.date))} · بانتظار المزامنة</small></span>${entry.amount===undefined?'':`<bdi>${entry.direction==='in'?'+':'−'}${escape(money(entry.amount,2))}</bdi>`}</article>`
+  ).join('');
+ } function drawPending(){
   const pending=pendingMarkup(palestineDate()),account=accounts.find(row=>row.id===selector.value);
   content.innerHTML=(account?row('الرصيد المؤكد — '+account.name,account.balance):'')+
    (pending?'<h3>الحركات المعلّقة</h3>'+pending:'')+

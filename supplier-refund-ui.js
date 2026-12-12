@@ -3,7 +3,7 @@ import {purchaseLineTotal} from './purchase-arithmetic.js';
 import {createOperation} from './operations.js';
 import {SUPPLIER_REFUND_RPC,supplierRefundKey,supplierRefundDraft,supplierRefundJournal,readSupplierRefund,persistSupplierRefund,clearSupplierRefund,verifySupplierRefund,supplierRefundRejected,supplierRefundRejectionMessage} from './supplier-refund.js';
 
-export function openSupplierRefund({api,projectId,supplier,mode,storage,owner,isCurrent=()=>true,onSaved,onChanged}){
+export function openSupplierRefund({api,projectId,supplier,mode,storage,owner,ownerPathDevice,beforeWrite,isCurrent=()=>true,onSaved,onChanged}){
  if(mode!=='owner')throw new Error('المشاركة للمشاهدة فقط');
  if(!isCurrent()||owner&&(!owner.isConnected||!owner.open))return;
  if(globalThis.navigator?.onLine===false)throw new Error('تسجيل الاسترداد يحتاج اتصالًا بالإنترنت');
@@ -45,11 +45,14 @@ export function openSupplierRefund({api,projectId,supplier,mode,storage,owner,is
   let notify=false;
   try{
    if(globalThis.navigator?.onLine===false)throw new Error('تسجيل الاسترداد يحتاج اتصالًا بالإنترنت');
+   busy=true;status();error.textContent='';
+   await beforeWrite?.();
+   if(!current())return;
    if(!operation){
     const draft=supplierRefundDraft(projectId,supplier,snapshot,form.elements.account.value,form.elements.amount.value,form.elements.note.value),candidate=createOperation(SUPPLIER_REFUND_RPC,draft.payload),captured=supplierRefundJournal(draft,candidate.requestId);
     try{journal=persistSupplierRefund(storage,projectId,captured);}catch(errorValue){blocked=true;throw errorValue;}operation=candidate;
    }
-   busy=true;status();error.textContent='';const result=await operation.run(api);
+   const result=await operation.run(api,ownerPathDevice);
    try{verifySupplierRefund(result,journal.payload);}catch(errorValue){operation=createOperation(SUPPLIER_REFUND_RPC,journal.payload,journal.requestId);throw errorValue;}
    clearSupplierRefund(storage,projectId,journal);notify=current();dispose();
   }catch(errorValue){

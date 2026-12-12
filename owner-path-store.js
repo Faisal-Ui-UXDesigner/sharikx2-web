@@ -3,6 +3,8 @@ import {browserOffline,offlineTradePendingMessage,ownerSessionActor} from './own
 import {verifyInvoiceAdjustment,invoiceAdjustmentRejected} from './owner-invoice-adjustment.js';
 import {amendmentRejected} from './owner-amendment.js';
 import {createStockCorrection} from './stock-correction-flow.js';
+import {ownerReturnRejection} from './owner-sale-return.js';
+import {saleCheckoutRejection} from './owner-path-money.js';
 import {setupCapitalTotal} from './owner-partner-setup.js';
 import {entryRejectedBeforeReview} from './owner-partner-entry-errors.js';
 // New-model (accounting_version 2) server flows for the web, ported from the Android
@@ -85,7 +87,8 @@ export function createOwnerPath({api,project,device,storage=window.localStorage}
       const rejectedOpeningDebt=error.status===400&&(
         pending.action==='debts_confirm_all'&&['DEBT_REVIEW_CHANGED','DEBT_AMOUNT_REQUIRED'].includes(error.message)||
         pending.action==='debt_delete'&&['DEBT_NOT_FOUND','DEBT_ALREADY_CONFIRMED'].includes(error.message));
-      if(rejectedOpeningDebt||entryRejectedBeforeReview(pending.action,payload,error)||amendmentRejected(pending.action,error)||invoiceAdjustmentRejected(pending.action,error)){
+      const rejectedCheckout=pending.action==='sale'&&saleCheckoutRejection(error)||pending.action==='sale_return'&&ownerReturnRejection(error);
+      if(rejectedOpeningDebt||rejectedCheckout||entryRejectedBeforeReview(pending.action,payload,error)||amendmentRejected(pending.action,error)||invoiceAdjustmentRejected(pending.action,error)){
         const current=read();if(current.pending?.payload?.request_id===payload.request_id&&!current.pending.preview){delete current.pending;write(current);}
       }
       throw error;

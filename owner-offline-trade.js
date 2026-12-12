@@ -1,5 +1,5 @@
 import {decimalSum} from './decimal-sum.js';
-import {ownerSaleSubtotal,ownerSaleTotal,ownerSalePayment} from './owner-path-money.js';
+import {ownerSaleSubtotal,ownerSaleTotal,ownerSalePayment,ownerExpenseSettlement,expenseCashAmount} from './owner-path-money.js';
 import {normalizeDebtSnapshot} from './debt-model.js';
 import {correctionProtocols,correctionIntent,checkCorrectionConflicts,offlineCorrectionParties,PURCHASE_RETURN} from './owner-offline-corrections.js';
 import {INVOICE_DISCOUNT,invoiceAdjustmentMessage,verifyInvoiceAdjustment} from './owner-invoice-adjustment.js';
@@ -18,7 +18,11 @@ const isCurrentAccount=(row,id)=>row.id===id&&row.active!==false;
 const debtPayment={collect_customer:{kind:'customers',key:'customer_id'},supplier_payment:{kind:'suppliers',key:'supplier_id'}};
 const accountProtocols={account_transfer:{version:5,capability:'offline_transfers_bridge'},account_rename:{version:18,capability:'offline_account_names_bridge'}};
 const protocolFor=action=>action===OFFLINE_SHARES?offlineSharesProtocol:accountProtocols[action]??correctionProtocols[action]??offlinePartnerProtocols[action]??catalogProtocols[action];
-const outgoing=(action,values)=>action==='account_transfer'?[{account_id:values.from_account_id,amount:values.amount}]:action==='purchase'?values.payments:action==='supplier_payment'?values.sources:action==='expense'?[values]:[];
+const outgoing=(action,values)=>action==='account_transfer'?[{account_id:values.from_account_id,amount:values.amount}]:action==='purchase'?values.payments:action==='supplier_payment'?values.sources:action==='expense'?expenseOutgoing(values):[];
+function expenseOutgoing(values){
+ const amount=expenseCashAmount(values);
+ return Number(amount)>0?[{account_id:values.account_id,amount}]:[];
+}
 export const offlinePaymentAmount=(action,values)=>action==='supplier_payment'?decimalSum(values.sources.map(source=>source.amount)):values.amount;
 
 
@@ -252,6 +256,12 @@ export function createOwnerOfflineTrade({api,project,device,storage=globalThis.l
     values=ownerPurchasePlan({draft:values,projectId:project,products:offlinePurchaseProducts(state.stock?.products||[],entries),
      suppliers:state.operating_suppliers??(state.debts||[]).filter(row=>row.confirmed&&row.kind==='supplier'),
      accounts:ownerPurchaseAccounts(paymentAccounts(state,entries),project),settlementSupported:ownerPurchaseSettlementSupported(state)});
+   }
+   if(action==='expense'){
+    const {fields}=ownerExpenseSettlement(values.amount,state);
+    values={...values,...fields};
+    if(!fields.fraction_settlement_version)delete values.fraction_settlement_version;
+    if(!state.money?.accounts?.some(row=>isCurrentAccount(row,values.account_id)))throw Error('حساب الدفع غير متاح.');
    }
    if(action===OFFLINE_SHARES){
     values=offlineSharesIntent(state,values.shares);

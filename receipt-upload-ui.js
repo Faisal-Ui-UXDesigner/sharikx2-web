@@ -9,7 +9,7 @@ export function receiptUploadAction({mode,storage,existingValue,target,eligible=
  return existingValue===null||existingValue===undefined||existingValue===''?'إرفاق صورة للسجل المحفوظ':null;
 }
 
-export function openReceiptUpload({api,target,mode,storage,owner=document.body,isCurrent=()=>true,onLinked,onClose,initialFile=null,autoUpload=false,autoResume=false}){
+export function openReceiptUpload({api,target,mode,storage,ownerPathDevice,owner=document.body,isCurrent=()=>true,onLinked,onClose,initialFile=null,autoUpload=false,autoResume=false}){
  if(mode!=='owner'||!isCurrent()||!owner?.isConnected||document.querySelector('.receipt-upload-dialog'))return;
  target=receiptUploadTarget(target);
  const dialog=document.createElement('dialog');dialog.className='receipt-upload-dialog';dialog.setAttribute('aria-label','إرفاق صورة للسجل المحفوظ');
@@ -28,7 +28,7 @@ export function openReceiptUpload({api,target,mode,storage,owner=document.body,i
  };
  close.onclick=()=>{if(!busy&&!processing)finish(false);};dialog.oncancel=event=>{event.preventDefault();if(!busy&&!processing)finish(false);};dialog.addEventListener('close',()=>finish(false));
  document.body.append(dialog);dialog.showModal();observer.observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['open']});
- try{operation=createReceiptUpload({api,target,mode,storage,isCurrent:current});if(operation.pending()){phase='pending';status.textContent='توجد محاولة محفوظة؛ تحقّق من نتيجتها قبل أي رفع أو ربط جديد.';}}
+ try{operation=createReceiptUpload({api,target,mode,storage,ownerPathDevice,isCurrent:current});if(operation.pending()){phase='pending';status.textContent='توجد محاولة محفوظة؛ تحقّق من نتيجتها قبل أي رفع أو ربط جديد.';}}
  catch(error){phase='blocked';alert.textContent=error.message;}lock();
  for(const [button,input] of [['[data-pick-receipt]','[data-receipt-file]'],['[data-camera-receipt]','[data-receipt-camera]']])dialog.querySelector(button).onclick=()=>{if(!busy&&!processing&&!dialog.querySelector(button).disabled)dialog.querySelector(input).click();};
  const selectFile=async selected=>{

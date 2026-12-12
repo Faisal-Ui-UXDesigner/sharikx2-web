@@ -20,7 +20,7 @@ export function transferValues(projectId,accounts,{from,to,amount,note=''}){
  if(decimalSum([source.balance,-Number(value)])<0)throw Error('الرصيد في الحساب غير كافٍ');
  return {p_project_id:projectId,p_from_account_id:from,p_to_account_id:to,p_amount:value,p_note:String(note).trim()||null};
 }
-export function createOwnerAccountManager({api,projectId,storage,beforeWrite}){
+export function createOwnerAccountManager({api,projectId,storage,beforeWrite,ownerPathDevice}){
  if(typeof beforeWrite!=='function')throw Error('التحقق من الجهاز مطلوب قبل تعديل الحسابات');
  const key=`sharikx2-pending-transfer:${projectId}`;let running=null;
  const pending=()=>{
@@ -42,7 +42,7 @@ export function createOwnerAccountManager({api,projectId,storage,beforeWrite}){
    if(account.name===name)return account;
    await beforeWrite();
    try{
-    const result=await api.rpc('update_sharikx2_account_v2',{p_project_id:projectId,p_account_id:accountId,p_name:name,p_opening_balance:account.opening_balance});
+    const result=await api.rpc('update_sharikx2_account_v2',{p_project_id:projectId,p_account_id:accountId,p_name:name,p_opening_balance:account.opening_balance},ownerPathDevice);
     if(result?.id!==accountId||result.name!==name||!numeric(result.opening_balance)||Number(result.opening_balance)!==Number(account.opening_balance))throw Error('نتيجة تعديل الحساب غير مؤكدة');
     return result;
    }catch(error){
@@ -61,7 +61,7 @@ export function createOwnerAccountManager({api,projectId,storage,beforeWrite}){
    }else await beforeWrite();
    // The existing receipt wrapper returns the first result on retries, even when balances changed.
    let result;
-   try{result=await api.rpc('transfer_sharikx2_account_web_v1',{...saved.payload,p_request_id:saved.requestId});}
+   try{result=await api.rpc('transfer_sharikx2_account_web_v1',{...saved.payload,p_request_id:saved.requestId},ownerPathDevice);}
    catch(error){if(!retry&&error.status>=400&&error.status<500&&error.status!==408)storage.removeItem(key);throw error;}
    if(!uuid(result?.id)||!numeric(result.amount)||Number(result.amount)!==Number(saved.payload.p_amount))throw Error('نتيجة التحويل غير مؤكدة؛ تحقق من نفس الطلب');
    storage.removeItem(key);return result;

@@ -578,4 +578,5 @@ img[src*="_colorful.png"]{filter:grayscale(1) contrast(1.15) brightness(.85)}
 .native-app .viewer-overview summary{cursor:pointer}
 .native-app .viewer-overview details[open] summary{margin-bottom:8px}
 .native-app .viewer-profit-row{width:100%;margin-bottom:6px;text-align:start}
-.native-app .viewer-debt-links{margin-top:12px}
+.native-app .viewer-debt-links{margin:0 0 18px}
+.native-app [data-viewer-page-actions]:empty{display:none}

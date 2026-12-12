@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {ownerSaleSubtotal,ownerSaleTotal} from '../owner-path-money.js';
+import {ownerExpenseSettlement,ownerSalePayment,ownerSaleSubtotal,ownerSaleTotal} from '../owner-path-money.js';
 import {readOwnerJournal,writeOwnerJournal} from '../owner-path-storage.js';
 import {createOwnerPath,createOpeningMoney,createOpeningStock,createOpeningProject} from '../owner-path-store.js';
 import {projectAccountingVersion} from '../project-session.js';
@@ -24,6 +24,13 @@ test('owner sale matches native per-line BigDecimal HALF_UP, not binary Math.rou
  assert.equal(ownerSaleTotal(1.01,'1.01'),0);
  assert.throws(()=>ownerSaleTotal(1,'1.01'));assert.throws(()=>ownerSaleSubtotal([{quantity:'bad',unit_sale_price:1}]));
 });
+test('expense review uses the actual cash amount and explicitly sends settlement capability',()=>{
+ const state={fraction_settlement_bridge:1,fraction_settlement_actions:['expense']};
+ assert.deepEqual(ownerExpenseSettlement('8.75',state),{payable:8,discount:.75,fields:{fraction_settlement_version:1}});
+ assert.deepEqual(ownerExpenseSettlement('0.75',state),{payable:0,discount:.75,fields:{fraction_settlement_version:1}});
+ assert.deepEqual(ownerExpenseSettlement('8',{}),{payable:8,discount:0,fields:{}});
+ assert.throws(()=>ownerExpenseSettlement('8.75',{}),/تحديث الخادم/);
+});
 test('exact journal verification rejects no-op or changed writes even with an older cached value',async()=>{
  const f=fixture();await f.flow.load();const before=f.store.getItem(`owner-path-v2:${project}`);
  f.store.setItem=()=>{};
@@ -45,6 +52,28 @@ test('lost reply retains the original request and immutable payload across resto
  const first=f.calls.at(-1).p.p_payload;await assert.rejects(f.flow.command('sale',values),/السابق/);
  lost=false;const restored=createOwnerPath({api:f.api,project,device:'web',storage:f.store});await restored.retry();
  assert.deepEqual(f.calls.at(-1).p.p_payload,first);assert.equal(first.values.items[0].quantity,'1.005');
+});
+test('definite stock rejection clears only the sale request and retains cart and payment',async()=>{
+ for(const message of ['STOCK_SOURCE_CHANGED','REVISION_CONFLICT','OUT_OF_STOCK: product']){
+  const f=fixture();await f.flow.load();
+  const cart={items:[{product_id:'stock',quantity:1,unit_sale_price:2}]},payment={as_debt:true,customer_id:'customer'};
+  f.flow.draft('cart',cart);f.flow.draft('payment',payment);
+  const rpc=f.api.rpc;
+  f.api.rpc=async(name,input)=>{
+   if(input.p_action==='sale')throw Object.assign(Error(message),{status:400});
+   return rpc(name,input);
+  };
+  await assert.rejects(f.flow.command('sale',cart));
+  assert.equal(f.flow.snapshot().pending,undefined);
+  assert.deepEqual(f.flow.draft('cart'),cart);assert.deepEqual(f.flow.draft('payment'),payment);
+  f.api.rpc=rpc;await f.flow.command('sale',cart);
+  assert.deepEqual(f.flow.draft('cart'),{items:[]});
+ }
+});
+test('sale draft totals support preview while checkout still requires a customer for debt',()=>{
+ const accounts=[{id:'cash'}],sources=[{account_id:'cash',amount:'0.10'}];
+ assert.deepEqual(ownerSalePayment(.3,sources,'',accounts,{requireCustomer:false}),{paid:.1,debt:.2});
+ assert.throws(()=>ownerSalePayment(.3,sources,'',accounts),/الزبون/);
 });
 test('opening money and stock cannot prepare when journal write is not retained',async()=>{
  for(const kind of ['money','stock']){

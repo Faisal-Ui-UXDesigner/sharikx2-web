@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {approvalDetails,approvalPartnerName,ownerApprovalHistory,ownerApprovalText,approvalNumber} from '../owner-approval-history.js';
+import {approvalDetails,approvalPartnerName,ownerApprovalHistory,ownerApprovalText,approvalNumber,ownerApprovalReviewPeriod} from '../owner-approval-history.js';
 import {ownerApprovalWorkbook} from '../owner-approval-workbook.js';
 import {projectId,approvalFixture,ownerState} from './owner-approval-fixture.mjs';
 
@@ -66,4 +66,14 @@ test('workbook keeps dangerous text typed as String and captures optional writeo
  const file=ownerApprovalWorkbook(event,{projectId,currency:'₪'});
  assert.equal(file.sheetNames.length,20);assert.match(file.content,/<Data ss:Type="String">=1\+1�<\/Data>/);
  assert.doesNotMatch(file.content,/ss:Formula=/);assert.match(file.content,/&lt;script&gt;&amp;/);
+});
+
+test('review period starts just after the most recent known cutoff',()=>{
+ const state=ownerState(),end='2026-12-01T11:00:00Z';
+ const approval=cutoff_at=>({kind:'approve',snapshot:{review:{cutoff_at}}});
+ state.finance_events=[approval('2026-11-30T11:00:00+02:00'),approval('2026-11-30T08:00:00Z')];
+ assert.deepEqual(ownerApprovalReviewPeriod(state,end),{start:'2026-11-30T11:00:00+02:00',end});
+ assert.deepEqual(ownerApprovalReviewPeriod({finance_events:[]},end),{start:null,end});
+ assert.equal(ownerApprovalReviewPeriod({finance_events:[approval(null)]},end),null);
+ assert.equal(ownerApprovalReviewPeriod({finance_events:[approval(end)]},end),null);
 });

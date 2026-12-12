@@ -1,8 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {ownerPurchaseAmounts,ownerPurchaseAccounts,ownerPurchaseBreakdown,ownerPurchasePlan,ownerPurchaseSettlementSupported} from '../owner-purchase.js';
+import {ownerPurchaseAmounts,ownerPurchaseAccounts,ownerPurchaseBreakdown,ownerPurchasePlan,ownerPurchaseSettlementSupported,prefillOwnerPurchaseDraft} from '../owner-purchase.js';
 const projectId='project';
 function fixture(){return {projectId,draft:{product_id:'p',supplier_id:'supplier',account_id:'cash',quantity:'0.125',unit_cost:'16.0050',paid:'1'},products:[{product:{id:'p',project_id:projectId,name:'صنف',base_unit:'كغم'},source_token:'source-original'}],suppliers:[{id:'supplier',name:'مورد'}],accounts:[{id:'cash',balance:1}]};}
+test('catalog handoff preserves unfinished quantities and earlier lines',()=>{
+ const entry={product_id:'other',quantity:'0.25',unit_cost:''};
+ const draft={step:2,items:[{product_id:'saved'}],entry,supplier_id:'supplier'};
+ const resumed=prefillOwnerPurchaseDraft(draft,'new');
+ assert.deepEqual(resumed,{...draft,version:2,step:0});
+ assert.deepEqual(prefillOwnerPurchaseDraft({product_id:'legacy',unit_cost:'2'},'new').entry,{product_id:'legacy',quantity:'',unit_cost:'2'});
+ assert.deepEqual(prefillOwnerPurchaseDraft({...draft,entry:{product_id:'other'}},'new').entry,{product_id:'new',quantity:'',unit_cost:''});
+});
 test('multi-product invoice sums rounded lines and split payments while preserving each stock token',()=>{
  const f=fixture();f.products.push({product:{id:'second',project_id:projectId},source_token:'second-source'});f.accounts.push({id:'bank',balance:10});
  f.settlementSupported=true;

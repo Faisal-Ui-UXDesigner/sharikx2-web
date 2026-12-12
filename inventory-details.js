@@ -18,7 +18,7 @@ export function inventoryDetailsModel(product,{projectId,aliases={},popularityCo
  if(item.lowStockQuantity>0)values.push({label:'تنبيه نقص البضاعة عند',kind:'quantity',value:item.lowStockQuantity,unit,tone:'primary'});
  const popularity=popularityPresentation(item,popularityCount,now),count=popularity.count;
  values.push({label:'عدد مرات البيع خلال 60 يومًا',kind:count===null?'text':'count',value:count??'—',tone:popularity.tone,popularity:true});
- return freeze({id:text(item.id),name:text(item.name)||'صنف',category:display(aliases,item.category),notes:text(item.notes),
+ return freeze({id:text(item.id),name:text(item.name)||'صنف',category:display(aliases,item.category),notes:text(item.notes),baseUnit:String(item.base_unit||unit),
   popularityUnavailable:count===null,values,valuation:[
    {label:'قيمة الشراء',kind:'total',value:item.purchaseValue},
    {label:'قيمة البيع المتوقعة',kind:'total',value:item.saleValue},
@@ -26,7 +26,7 @@ export function inventoryDetailsModel(product,{projectId,aliases={},popularityCo
   ]});
 }
 
-export function inventoryPurchaseEntries(rows,{productId,projectId}={}){
+export function inventoryPurchaseEntries(rows,{productId,projectId,baseUnit='قطعة'}={}){
  if(!Array.isArray(rows))throw invalid();
  const entries=[];
  for(const row of rows){
@@ -34,8 +34,8 @@ export function inventoryPurchaseEntries(rows,{productId,projectId}={}){
   const purchase=row.purchase;
   if((productId&&row.product_id&&row.product_id!==productId)||(projectId&&purchase.project_id&&purchase.project_id!==projectId))throw invalid();
   entries.push({date:String(purchase.purchased_at||purchase.created_at||''),supplierName:text(purchase.supplier?.name),
-   values:[{label:'الكمية المشتراة',kind:'quantity',value:amount(row.quantity_pieces),unit:'قطعة'},
-    {label:'تكلفة القطعة',kind:'unitCost',value:amount(row.unit_cost)},
+   values:[{label:'الكمية المشتراة',kind:'quantity',value:amount(row.quantity_pieces),unit:baseUnit},
+    {label:'تكلفة الوحدة — '+baseUnit,kind:'unitCost',value:amount(row.unit_cost)},
     {label:'إجمالي الصنف',kind:'money',value:amount(row.line_total),tone:'primary'}]});
  }
  // Native InventoryPurchaseHistoryQueries orders original date text, stably.

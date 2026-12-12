@@ -10,9 +10,10 @@ import {ownerPurchaseReviewMarkup} from './owner-purchase-review-ui.js';
 import {productListContent} from './product-list-ui.js';
 import {openBarcodeScanner} from './barcode-scanner.js';
 import {showToast} from './toast-ui.js';
+import {mountReceiptPicker} from './receipt-picker-ui.js';
 
-export function renderOwnerPurchase({container,actions,projectId,products,suppliers,accounts:sourceAccounts,draft,settlementSupported,saveDraft,isCurrent=()=>true,onSubmit,onNewProduct,onNewSupplier,onExit,canCreateProduct=true,pendingProduct}){
- const current=()=>container.isConnected&&isCurrent();let child=null,accounts;
+export function renderOwnerPurchase({container,actions,projectId,products,suppliers,accounts:sourceAccounts,draft,settlementSupported,saveDraft,isCurrent=()=>true,onSubmit,onNewProduct,onNewSupplier,onExit,canCreateProduct=true,pendingProduct,photo,onPhotoChange,canAttach=()=>false}){
+ const current=()=>container.isConnected&&isCurrent();let child=null,accounts,picker;
  const fail=error=>{if(current()){const alert=container.querySelector('[role=alert]');if(alert){alert.textContent=error.message||'راجع بيانات الفاتورة';alert.hidden=false;alert.scrollIntoView({block:'nearest'});}}};
  try{accounts=ownerPurchaseAccounts(sourceAccounts,projectId);}catch(error){container.innerHTML='<p role="alert"></p>';fail(error);return;}
  const data={version:2,step:[0,1,2].includes(draft.step)?draft.step:0,items:structuredClone(draft.items||[]),supplier_id:draft.supplier_id||'',payments:structuredClone(draft.payments||[]),
@@ -27,13 +28,14 @@ export function renderOwnerPurchase({container,actions,projectId,products,suppli
   <div class="purchase-step-heading"><h2 tabindex="-1" data-purchase-step-title></h2><div class="op-progress" aria-hidden="true"><i></i><i></i><i></i></div></div>
   <section class="purchase-stage" data-purchase-stage="0"><h3>أصناف الفاتورة</h3>
    <article class="op-card purchase-product-entry"><button type="button" class="outline owner-product-select" data-choose-owner-product>اختر صنفًا — بحث وتصنيفات</button><div data-owner-entry hidden><div class="owner-purchase-fields">${field('qty','الكمية',data.entry.quantity)}${field('cost',`سعر شراء الوحدة (${currencySymbol(currency())})`,data.entry.unit_cost)}</div><p class="muted small" data-purchase-unit></p><button type="button" class="outline" data-add-owner-line>إضافة صنف آخر</button></div><div class="actions"><button type="button" class="outline" data-purchase-scan>مسح باركود الصنف</button>${canCreateProduct?'<button type="button" class="ghost" data-new-product>+ صنف جديد في البضاعة</button>':''}</div>${pendingProduct?'<button type="button" class="outline" data-resume-purchase-product>استكمال حفظ الصنف السابق</button>':''}</article>
-   <div data-owner-purchase-lines></div>
+   <h3>الأصناف المضافة</h3><div data-owner-purchase-lines></div>
   </section>
   <section class="purchase-stage" data-purchase-stage="1" hidden><article class="op-card"><h3>بيانات المورد</h3>
    <label class="op-field">المورد<select name="supplier"><option value="">بدون مورد — دفع كامل</option>${suppliers.map(row=>`<option value="${escape(row.id)}">${escape(row.name)}</option>`).join('')}</select></label><button type="button" class="ghost" data-new-supplier>+ إضافة مورد</button>
    <p class="muted small">يمكنك المتابعة بدون مورد عند دفع كامل الفاتورة. اختر موردًا إذا بقي جزء من الفاتورة غير مدفوع.</p></article>
   </section>
-  <section class="purchase-stage" data-purchase-stage="2" hidden><h3>الدفع من حسابات المحل</h3><div class="owner-purchase-accounts">${accounts.map((row,index)=>`<article class="op-card"><b>${escape(row.name)}</b><p class="muted small">الرصيد المتاح: ${escape(money(Math.max(0,row.balance),2))}</p>${field(`pay-${index}`,`المبلغ المدفوع من ${row.name}`,data.payments.find(p=>p.account_id===row.id)?.amount||'')}<p class="small" data-balance-after="${index}"></p><button type="button" class="outline" data-full-owner-payment="${index}">دفع كامل الفاتورة من هذا الحساب</button></article>`).join('')||'<p class="muted">لا توجد حسابات دفع متاحة.</p>'}</div></section>
+  <section class="purchase-stage" data-purchase-stage="2" hidden><h3>الدفع من حسابات المحل</h3><div class="owner-purchase-accounts">${accounts.map((row,index)=>`<article class="op-card"><b>${escape(row.name)}</b><p class="muted small">الرصيد المتاح: ${escape(money(Math.max(0,row.balance),2))}</p>${field(`pay-${index}`,`المبلغ المدفوع من ${row.name}`,data.payments.find(p=>p.account_id===row.id)?.amount||'')}<p class="small" data-balance-after="${index}"></p><button type="button" class="outline" data-full-owner-payment="${index}">دفع كامل الفاتورة من هذا الحساب</button></article>`).join('')||'<p class="muted">لا توجد حسابات دفع متاحة.</p>'}</div>
+   ${onPhotoChange?`<section class="op-card"><h3>صورة فاتورة الشراء (اختياري)</h3>${canAttach()||photo?'<div data-owner-photo></div>':'<p class="muted">تقدر ترفق الصورة من تفاصيل الفاتورة بعد مزامنتها.</p>'}</section>`:''}</section>
   <section class="purchase-stage" data-purchase-stage="3" hidden></section>
   <div data-purchase-summary><article class="op-card owner-purchase-summary" aria-live="polite"><div class="op-row"><span>إجمالي الفاتورة</span><b data-purchase-total>—</b></div><div data-purchase-settlement hidden><div class="op-row"><span>تسوية الكسور من تكلفة البضاعة</span><b data-purchase-discount>—</b></div><div class="op-row"><span>صافي الفاتورة</span><b data-purchase-net>—</b></div></div><div class="op-row"><span>المدفوع الآن</span><b data-purchase-paid>—</b></div><div class="op-row"><span>الباقي قبل أرصدة المورد الدائنة</span><b data-purchase-debt>—</b></div></article></div><p class="op-error" role="alert" hidden></p>`;
  const input=name=>container.querySelector(`[name="${name}"]`),entry=container.querySelector('[data-owner-entry]');
@@ -174,6 +176,8 @@ export function renderOwnerPurchase({container,actions,projectId,products,suppli
  };
  container.querySelector('[data-new-supplier]').onclick=()=>{if(editable()){read();if(persist())onNewSupplier?.();}};
  submit.onclick=()=>{if(!editable()||submitted)return;try{
+  if(picker?.processing)return;
+  if((step===2||step===3)&&picker?.file&&!canAttach())throw Error('رفع الصورة يحتاج اتصالًا. أزل اختيار الصورة لحفظ الفاتورة بانتظار المزامنة.');
   if(step===3){if(reviewed){submitted=true;onSubmit(reviewed);}return;}
   if(step===0){
    if(data.entry.product_id&&(input('qty').value.trim()||input('cost').value.trim()))addEntry();
@@ -183,8 +187,23 @@ export function renderOwnerPurchase({container,actions,projectId,products,suppli
   if(step<2){move(step+1);return;}
   const values=ownerPurchasePlan({draft:{...data,payments:paymentRows()},products,suppliers,accounts,projectId,settlementSupported});
   const amounts=ownerPurchaseAmounts(values,settlementSupported),breakdown=ownerPurchaseBreakdown(values.items,settlementSupported);
-  container.querySelector('[data-purchase-stage="3"]').innerHTML=ownerPurchaseReviewMarkup({values,amounts:{...amounts,...breakdown},products,accounts,supplierName:suppliers.find(row=>row.id===values.supplier_id)?.name});
+  const review=container.querySelector('[data-purchase-stage="3"]');
+  review.innerHTML=ownerPurchaseReviewMarkup({values,amounts:{...amounts,...breakdown},products,accounts,supplierName:suppliers.find(row=>row.id===values.supplier_id)?.name});
+  if(picker?.file){
+   const attachment=document.createElement('section');attachment.className='op-card receipt-picker';
+   attachment.innerHTML='<h3>صورة الفاتورة المرفقة</h3>';
+   const preview=container.querySelector('[data-image-preview] img');
+   if(preview)attachment.append(preview.cloneNode(true));
+   review.append(attachment);
+  }
   reviewed=structuredClone(values);move(3);
  }catch(error){submitted=false;fail(error);}};
+ const photoHost=container.querySelector('[data-owner-photo]');
+ if(photoHost)picker=mountReceiptPicker({container:photoHost,isCurrent:current,canEdit:editable,initialPhoto:photo,
+  hint:'اختيار أو التقاط صورة حتى 6 ميجابايت. تُرفع بعد تأكيد الفاتورة. تبقى في هذه الجلسة حتى تغلق المحل أو تعيد تحميل الصفحة.',
+  onChange:({file,name,processing})=>{
+   submit.disabled=processing;
+   if(!processing)onPhotoChange(file?{file,name}:null);
+  }});
  showStep();redraw();
 }

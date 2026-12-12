@@ -16,6 +16,11 @@ export function ownerPurchaseAccounts(rows,projectId){
   balance:row.balance==null?decimalSum([amount(row.opening_balance),amount(row.movement_net)]):Number(amount(row.balance))
  }));
 }
+export function prefillOwnerPurchaseDraft(draft,productId){
+ const entry=draft.entry??{product_id:draft.product_id||'',quantity:draft.quantity??'',unit_cost:draft.unit_cost??''};
+ const unfinished=[entry.quantity,entry.unit_cost].some(value=>String(value??'').trim()!=='');
+ return {...draft,version:2,step:0,entry:unfinished?entry:{product_id:productId,quantity:'',unit_cost:''}};
+}
 export function ownerPurchaseSettlementSupported(state){
  const version=state?.fraction_settlement_bridge;
  return (version===1||version==='1')&&Array.isArray(state.fraction_settlement_actions)&&state.fraction_settlement_actions.includes('purchase');

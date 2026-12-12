@@ -1,4 +1,5 @@
 import {bindEntryPins} from './entry-pin-ui.js';
+import {viewerJoinError} from './project-sharing.js';
 import {entryFrame,welcomeMarkup,createEntryMarkup,loginEntryMarkup,viewerEntryMarkup,recoveryEntryMarkup,recoveryOptionsMarkup} from './entry-ui.js';
 import {SHOP_BUSINESS_TYPES,businessType} from './shop-business-type.js';
 import {openInventoryChoice} from './inventory-choice-ui.js';
@@ -14,7 +15,7 @@ import {createOpeningProject} from './owner-path-store.js';
 import {bindProjectPhone,readProjectPhone} from './project-phone-ui.js';
 import {createReplacementCode,recoverOwnerProject,validRecoveryCode} from './project-recovery.js';
 
-export function openOnboarding({app,api,onOpen,storage=window.sessionStorage,loginError}) {
+export function openOnboarding({app,api,onOpen,storage=window.sessionStorage,loginError,viewerEntry=false,viewerError}) {
   const draft={name:'',phone:'',password:'',partners:[],created:null};
   let page='welcome',step=1,busy=false;
   const creation=createOnboardingCreation({api,storage});
@@ -186,16 +187,16 @@ export function openOnboarding({app,api,onOpen,storage=window.sessionStorage,log
       const pin=form.elements.pin.value,button=form.querySelector('[type=submit]');
       busy=true;alert('');
       const finishLoading=loading.begin();
-      button.disabled=true;button.textContent='جارٍ الدخول…';
+      const controls=[form.elements.pin,app.querySelector('[data-back]'),button];
+      controls.forEach(control=>control.disabled=true);button.textContent='جارٍ الدخول…';
       try{
         const result=await api.join(pin),project=result?.project??result;
         if(typeof project?.id!=='string'||!project.id||project.role&&!['viewer','owner'].includes(project.role))
           throw Error('تعذر تأكيد بيانات المحل المشترك.');
-        if(form.isConnected&&page==='viewer')onOpen(project,'viewer');
+        if(form.isConnected&&page==='viewer'){form.elements.pin.value='';onOpen(project,'viewer');}
       }catch(error){
-        if(form.isConnected)alert(/PROJECT_NOT_FOUND|INVALID_SHARE_PIN/.test(error.message)
-          ?'رمز المشاركة غير صحيح أو لم يعد متاحًا.':error.message);
-      }finally{finishLoading();busy=false;button.disabled=false;button.textContent='دخول للاطلاع';}
+        if(form.isConnected)alert(viewerJoinError(error));
+      }finally{finishLoading();busy=false;controls.forEach(control=>control.disabled=false);button.textContent='دخول للاطلاع';}
     };
   }
   function setup(next){page='setup';step=next;const headings=['','بيانات المشروع','الملاك والشركاء ورأس المال','نسب الأرباح','توزيع رأس المال'];frame(`${step===4?'':'<button class="back-link" data-back>‹ رجوع</button>'}<p class="eyebrow">الخطوة ${step} من ${draft.created?4:3}</p><h1>${headings[step]}</h1><div data-step></div><p role="alert"></p>`);app.querySelector('[data-back]')?.addEventListener('click',()=>{if(!busy){try{if(creation.pending())return alert('طلب التهيئة محفوظ؛ تحقق منه دون تغيير البيانات');}catch(error){return alert(error.message);}step===1?welcome():setup(step-1);}});const area=app.querySelector('[data-step]');if(step===1){area.innerHTML=`<p class="muted">أنشئ بيانات دخول المالك لاسترجاع المشروع على أي جهاز.</p><form class="panel"><label>اسم المشروع<input name="name" minlength="2" required value="${escape(draft.name)}"></label><label>رقم جوال المالك<input name="phone" type="tel" inputmode="numeric" pattern="[0-9]{1,15}" maxlength="15" required value="${escape(draft.phone)}"></label><label>رقم سري من 4 أرقام<input name="password" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required></label><label>تأكيد الرقم السري<input name="confirm" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required></label><button class="primary">التالي</button></form>`;bindProjectPhone(area.querySelector('form'));area.querySelector('form').onsubmit=async e=>{e.preventDefault();const form=e.target;const v=new FormData(e.target);if(!e.target.checkValidity())return e.target.reportValidity();if(v.get('password')!==v.get('confirm'))return alert('الرقمان السريان غير متطابقين');draft.name=v.get('name').trim();const phone=await readProjectPhone(form);draft.phone=phone.phone;draft.country=phone.country;draft.password=v.get('password');setup(2);};}
@@ -250,5 +251,7 @@ export function openOnboarding({app,api,onOpen,storage=window.sessionStorage,log
     };
   }
   function distribution(area){mountOpeningDistribution({api,projectId:draft.created.id,container:area,storage,isCurrent:()=>area.isConnected&&page==='setup'&&step===4,onComplete:()=>onOpen(draft.created,'owner')});}
-  if(loginError){login();alert(loginError);}else welcome();
+  if(loginError){login();alert(loginError);}
+  else if(viewerEntry||viewerError){viewer();if(viewerError)alert(viewerError);}
+  else welcome();
 }

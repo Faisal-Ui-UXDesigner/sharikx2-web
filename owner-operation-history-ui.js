@@ -7,7 +7,7 @@ import {icon} from './icons.js';
 import {listSkeleton} from './primary-page-ui.js';
 const versions=new WeakMap();
 
-export async function renderOwnerHistory({api,projectId,container,owner,isCurrent=()=>true,onReturn,onExpenseAmend,expenseAmendment=false,descriptionAmendment=false,inline=false,onSaleLoaded,browse={query:'',limit:20},offline=false,cachedHistory,onSaveHistory,pendingRows,onCachedOperation}){
+export async function renderOwnerHistory({api,projectId,container,owner,isCurrent=()=>true,onReturn,onExpenseAmend,expenseAmendment=false,descriptionAmendment=false,inline=false,onSaleLoaded,browse={query:'',limit:20},offline=false,cachedHistory,onSaveHistory,pendingRows,onCachedOperation,purchaseAttachments}){
  const version=Symbol();versions.set(container,version);
  const current=()=>versions.get(container)===version&&container.isConnected&&owner.isConnected&&isCurrent();if(!current())return;
  container.innerHTML=`<label class="inventory-search-wrap owner-history-search">${icon('search',23)}<input type="search" data-owner-history-search aria-label="بحث في سجل العمليات" placeholder="${inline?'بحث برقم العملية أو رقم جوال الزبون':'رقم العملية، الاسم، الجوال أو وصف المصروف'}"></label><div data-owner-pending-history></div><div data-owner-records></div><p role="alert"></p><button class="outline" data-owner-history-retry hidden>إعادة تحميل السجل</button><button class="outline" data-owner-history-more hidden>تحميل المزيد</button>`;
@@ -30,7 +30,7 @@ export async function renderOwnerHistory({api,projectId,container,owner,isCurren
    if(!current()||busy)return;const card=confirmed[Number(button.dataset.ownerOperation)];
    if(offline){onCachedOperation?.(card);return;}
    if(card.kind==='expenses')openExpenseDetails({api,projectId,item:data.records.get('expenses:'+card.id),mode:'owner',allowMutations:false,onOwnerAmend:onExpenseAmend&&(expenseAmendment||descriptionAmendment)?{run:onExpenseAmend,kinds:expenseAmendment?[['edit','تعديل'],['cancel','إلغاء المصروف']]:[['description','تصحيح الوصف']]}:undefined,allowAttachments:false,isCurrent:current});
-   else openOwnerOperationDetails({api,owner,projectId,kind:card.kind,id:card.id,isCurrent:current,onReturn,onSaleLoaded});
+   else openOwnerOperationDetails({api,owner,projectId,kind:card.kind,id:card.id,isCurrent:current,onReturn,onSaleLoaded,purchaseAttachments});
   });
  }
  async function load(){

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Api} from '../api.js';
-import {readViewerProject,rememberProject,savedProject,forgetProject} from '../project-session.js';
+import {readViewerProject,VIEWER_ACCESS_ENDED,rememberProject,savedProject,forgetProject} from '../project-session.js';
 import {googleOwnerAuthorization,completeGoogleOwnerLogin,cleanGoogleOwnerCallback} from '../owner-google-login.js';
 
 const backend='https://example.invalid',location=new URL('https://app.example.test/index.html');
@@ -24,10 +24,16 @@ test('shared session stores scope and safe project metadata, then restores via a
   return current;
  }};
  assert.deepEqual(await readViewerProject(api,id),row);
- for(const invalid of [[],[{...row,id:'other'}],[{...row,subscription_status:'suspended'}],[{...row,currency:undefined}]]){
-  current=invalid;
-  await assert.rejects(readViewerProject(api,id),/غير متاح/);
+ for(const unavailable of [[],[{...row,subscription_status:'suspended'}]]){
+  current=unavailable;
+  await assert.rejects(readViewerProject(api,id),{code:VIEWER_ACCESS_ENDED});
  }
+ for(const invalid of [[{...row,id:'other'}],[{...row,currency:undefined}],[row,row]]){
+  current=invalid;
+  await assert.rejects(readViewerProject(api,id),error=>error.code!==VIEWER_ACCESS_ENDED);
+ }
+ const offline=Error('offline');
+ await assert.rejects(readViewerProject({request:async()=>{throw offline;}},id),error=>error===offline);
  forgetProject(local);
  assert.equal(savedProject(local),null);
 });

@@ -2,8 +2,9 @@ import {createBarcodeReader} from './barcode-reader.js';
 export {PRODUCT_BARCODE_FORMATS} from './barcode-reader.js';
 export function normalizeBarcode(value){return String(value??'').trim();}
 export function shouldAcceptScan(now,lastScanAt=0,locked=false){return !locked&&Number.isFinite(Number(now))&&Number(now)-Number(lastScanAt)>=1000;}
+export const SCAN_CLEAR_INTERVAL_MS=1200;
 export function cameraSupported(){return typeof navigator!=='undefined'&&!!navigator.mediaDevices?.getUserMedia&&globalThis.isSecureContext===true;}
-export async function openBarcodeScanner({container=document.body,onDetected,isCurrent=()=>true,inline=false}){
+export async function openBarcodeScanner({container=document.body,onDetected,isCurrent=()=>true,canDetect=()=>true,inline=false,continuous=false}){
  if(!isCurrent()||document.querySelector('[data-barcode-scanner]'))return;
  const dialog=document.createElement(inline?'div':'dialog');
  dialog.dataset.barcodeScanner='true';
@@ -13,7 +14,7 @@ export async function openBarcodeScanner({container=document.body,onDetected,isC
  container.append(dialog);
  if(!inline)dialog.showModal();
  const video=dialog.querySelector('video'),status=dialog.querySelector('[data-scanner-status]');
- let stream=null,closed=false,lastScanAt=0,timer=null;
+ let stream=null,closed=false,lastScanAt=0,timer=null,lastCode='',lastSeenAt=0;
  const stopStream=()=>{stream?.getTracks().forEach(track=>track.stop());stream=null;video.srcObject=null;};
  const close=()=>{if(closed)return;closed=true;clearTimeout(timer);observer.disconnect();document.removeEventListener('visibilitychange',onVisibility);window.removeEventListener('pagehide',close);stopStream();dialog.remove();};
  const current=()=>!closed&&dialog.isConnected&&isCurrent();
@@ -25,8 +26,16 @@ export async function openBarcodeScanner({container=document.body,onDetected,isC
  const emit=value=>{
   if(!current()){close();return false;}
   const normalized=normalizeBarcode(value);if(!normalized){status.textContent='أدخل رقم الباركود';return false;}
-  if(!shouldAcceptScan(Date.now(),lastScanAt,closed))return false;
-  lastScanAt=Date.now();close();onDetected?.(normalized);return true;
+  const now=Date.now();
+  if(continuous){
+   const repeated=normalized===lastCode&&now-lastSeenAt<SCAN_CLEAR_INTERVAL_MS;
+   lastCode=normalized;lastSeenAt=now;
+   if(repeated||!canDetect())return false;
+  }else{
+   if(!canDetect()||!shouldAcceptScan(now,lastScanAt,closed))return false;
+   lastScanAt=now;close();
+  }
+  onDetected?.(normalized);return !continuous;
  };
  const manual=dialog.querySelector('[data-manual-barcode]');
  if(manual){

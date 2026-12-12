@@ -30,7 +30,7 @@ export async function renderInventoryDetails({api,projectId,item,container,isCur
   if(loading||!current())return;
   loading=true;history.innerHTML='<p class="muted">جاري تحميل فواتير الشراء...</p>';
   try{
-   const entries=inventoryPurchaseEntries(await api.productPurchaseHistory(projectId,model.id),{productId:model.id,projectId});
+   const entries=inventoryPurchaseEntries(await api.productPurchaseHistory(projectId,model.id),{productId:model.id,projectId,baseUnit:model.baseUnit});
    if(!current())return;
    history.innerHTML=entries.map(entry=>`<article class="panel"><b>${escape(entry.date?timestamp(entry.date):'تاريخ غير متوفر')}</b>${entry.supplierName?`<p class="muted">المورد: ${escape(entry.supplierName)}</p>`:''}${valueRows(entry.values)}</article>`).join('')||'<p class="muted">لم يُشترَ هذا الصنف عبر فاتورة شراء بعد.</p>';
   }catch(error){

@@ -2,10 +2,11 @@ import {escape,money} from './ui.js';
 import {number} from './owner-path-store.js';
 import {icon} from './icons.js';
 import {decimalSum} from './decimal-sum.js';
+import {saleProductMatches} from './owner-sale-cart.js';
 import {ownerSaleSubtotal} from './owner-path-money.js';
 
 export function openOwnerSalePicker({rows,cart,sheet,closeSheet,isCurrent,onConfirm}){
- const available=rows.filter(({product,confirmation,purchased})=>(confirmation||purchased)&&Number(product.quantity_pieces)>0);
+ const available=rows.filter(({product,confirmation,purchased})=>product.active!==false&&(confirmation||purchased)&&Number(product.quantity_pieces)>0);
  const saved=new Map(cart.map(line=>[line.product_id,line]));
  const sources=new Map(available.map(row=>[row.product.id,row]));
  const categories=[...new Set(available.map(({product})=>String(product.category||'').trim()).filter(Boolean))];
@@ -41,7 +42,7 @@ export function openOwnerSalePicker({rows,cart,sheet,closeSheet,isCurrent,onConf
    input.classList.toggle('is-empty',readable&&count===0&&input.ownerDocument.activeElement!==input);
    row.querySelector('[data-step="-1"]').classList.toggle('is-empty',count<=0);
    if(count>0)next.push({...saved.get(product.id),product_id:product.id,name:product.name,quantity,
-    unit_sale_price:originalPrice(product),source_token});
+    unit_sale_price:originalPrice(product),source_token:saved.get(product.id)?.source_token??source_token});
   }
   let total=0;
   try{total=ownerSaleSubtotal(next);}catch{valid=false;}
@@ -52,11 +53,11 @@ export function openOwnerSalePicker({rows,cart,sheet,closeSheet,isCurrent,onConf
   feedback.textContent=valid?'':'راجع الكميات؛ لا تتجاوز المتاح.';
  }
  function filter(){
-  const needle=search.value.trim().toLocaleLowerCase();
+  const needle=search.value;
   for(const row of rendered){
    const {product}=sources.get(row.dataset.pickRow);
    row.hidden=Boolean(category&&String(product.category||'').trim()!==category)||
-     !`${product.name} ${product.barcode||''}`.toLocaleLowerCase().includes(needle);
+     !saleProductMatches(product,needle);
   }
   tabs.forEach(button=>{
    const active=button.dataset.pickerCategory===category;

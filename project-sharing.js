@@ -11,8 +11,28 @@ export function sharingProjectResult(rows,projectId){
  if(typeof project.name!=='string'||typeof project.subscription_status!=='string'||!Object.hasOwn(project,'subscription_expires_at')||!Object.hasOwn(project,'archived_at'))throw new Error('بيانات مشاركة المشروع غير مكتملة');return {...project};
 }
 export function sharingSaveResult(result,projectId,pin){if(result?.id!==projectId||result.share_pin!==sharePin(pin))throw new Error('تعذر تأكيد رمز المشاركة المحفوظ');return result;}
-export function projectShareText(project,pin){
- return `أهلاً وسهلاً بك في مشروع "${String(project.name||'')}"\n\nيمكنك مشاهدة المشروع من خلال الدخول لمشروع قائم على تطبيق SharikX2، وبعدها تحتاج لإدخال كلمة المرور:\n${sharePin(pin)}\n\nنشكر ثقتكم.`;
+const VIEWER_ENTRY_PARAM='join';
+const VIEWER_ENTRY_VALUE='shared';
+export function viewerInvitationUrl(location){
+ const url=new URL(location.href);
+ url.search='';
+ url.hash='';
+ url.searchParams.set(VIEWER_ENTRY_PARAM,VIEWER_ENTRY_VALUE);
+ return url.href;
+}
+export function isViewerInvitation(url){
+ return url.searchParams.get(VIEWER_ENTRY_PARAM)===VIEWER_ENTRY_VALUE;
+}
+export function projectShareText(project,pin,location){
+ const link=location?'\nعلى الويب: '+viewerInvitationUrl(location)+'\n':'';
+ return `دعوة لمشاهدة المشروع\n\nالمحل: ${String(project.name||'')}\n\nافتح SharikX2 واختر «عندي رمز مشاركة». ${link}\n🔑 رمز المشاركة: ${sharePin(pin)}\n\nالصلاحية: الاطلاع على الحسابات والبضاعة والشركاء والتقارير دون تسجيل أو تعديل.\n\nشارك الرمز مع الأشخاص المخوّلين فقط.`;
+}
+export function viewerJoinError(error){
+ const message=error?.message??'';
+ if(message.includes('TOO_MANY_ATTEMPTS')||error?.status===429)return 'محاولات كثيرة. حاول بعد 15 دقيقة.';
+ if(/PROJECT_NOT_FOUND|INVALID_SHARE_PIN/.test(message))return 'رمز المشاركة غير صحيح أو لم يعد متاحًا.';
+ if(/PROJECT_SUSPENDED|SHARIKX2_SHARING_REQUIRES_SUBSCRIPTION/.test(message))return 'المحل غير متاح للاطلاع حاليًا. تواصل مع صاحب المحل.';
+ return 'تعذر إكمال الدخول. تحقق من الاتصال وحاول مرة أخرى.';
 }
 // In-memory only: never persist or log a share password in a request journal.
 // An uncertain sent request can only be read-verified, never re-sent/replaced.

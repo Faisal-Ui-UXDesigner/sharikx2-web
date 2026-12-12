@@ -7,14 +7,16 @@ import {ownerApprovalWorkbook,ownerApprovalResultWorkbook} from './owner-approva
 export function openOwnerApprovals({api,owner,state,project,isCurrent=()=>true,requestId}){
  if(!owner.isConnected||!isCurrent()||owner.querySelector('.owner-approvals-dialog'))return;
  const dialog=document.createElement('dialog');dialog.className='owner-approvals-dialog';
- let ended=false,busy=false,selected=null,list;
+ let ended=false,busy=false,selected=null,list,receiptView=!!requestId;
  const current=()=>!ended&&owner.isConnected&&dialog.isConnected&&isCurrent();
  const observer=new MutationObserver(()=>{if(!current())close();});
  const close=()=>{if(ended)return;ended=true;observer.disconnect();dialog.remove();};
  const error=message=>{const node=dialog.querySelector('[role=alert]');if(node)node.textContent=message;};
  function draw(){
   if(!current())return;
-  const title=selected?(selected.event.request_id===requestId?'تم اعتماد الحسابات':'تفاصيل الاعتماد المحفوظة'):'سجل اعتمادات الحسابات';
+  const receipt=selected!==null&&receiptView;
+  dialog.toggleAttribute('data-approval-receipt',receipt);
+  const title=selected?(receipt?'تم اعتماد الحسابات':'تفاصيل الاعتماد المحفوظة'):'سجل اعتمادات الحسابات';
   dialog.innerHTML=`<header><h2 tabindex="-1">${title}</h2><button type="button" data-close aria-label="إغلاق">×</button></header><div data-approval-body></div><p role="alert"></p><footer data-approval-actions></footer>`;
   dialog.querySelector('[data-close]').onclick=close;
   const body=dialog.querySelector('[data-approval-body]'),actions=dialog.querySelector('[data-approval-actions]');
@@ -28,12 +30,16 @@ export function openOwnerApprovals({api,owner,state,project,isCurrent=()=>true,r
   const row=(label,value)=>`<div class="op-row"><span>${escape(label)}</span><b>${escape(value)}</b></div>`;
   const {export_data:source}=selected.event.snapshot;
   const amounts=(fields,saved)=>fields.map(([key,label])=>row(label,saved[key]==null?'غير محفوظ':money(saved[key],2))).join('');
-  body.innerHTML=`<section class="op-card"><h3>بيانات الاعتماد</h3>${row('تاريخ الاعتماد',timestamp(selected.at))}${source?row('بداية الفترة',source.previous_cutoff_at?timestamp(source.previous_cutoff_at):'من بداية التسجيل'):''}${row('الحسابات حتى',selected.cutoff===null?'غير محفوظ':timestamp(selected.cutoff))}</section>
+  if(receipt)body.innerHTML=`<section class="op-card"><h3>ملخص الاعتماد</h3>${row('نتيجة الفترة',selected.result.gross_profit==null?'غير محفوظ':money(selected.result.gross_profit,2))}${selected.result.retained_change==null?'':row('حصة المحل من نتيجة الفترة',money(selected.result.retained_change,2))}</section>`;
+  else body.innerHTML=`<section class="op-card"><h3>بيانات الاعتماد</h3>${row('تاريخ الاعتماد',timestamp(selected.at))}${source?row('بداية الفترة',source.previous_cutoff_at?timestamp(source.previous_cutoff_at):'من بداية التسجيل'):''}${row('الحسابات حتى',selected.cutoff===null?'غير محفوظ':timestamp(selected.cutoff))}</section>
    <section class="op-card"><h3>نتيجة الفترة</h3>${amounts(APPROVAL_RESULT_FIELDS,selected.result)}</section>
    ${selected.partners.map(partner=>`<section class="op-card"><h3>${escape(partner.name)}</h3>${amounts(APPROVAL_PARTNER_RESULT_FIELDS,partner.result)}${row('نسبة الربح',partner.share==null?'غير محفوظ':partner.share+'%')}</section>`).join('')}<p class="muted small">الأرصدة كما كانت وقت الاعتماد.</p>${source?'<h3>سجل الحركات المحفوظ</h3><p class="muted small">المبالغ من لقطة الاعتماد. فتح العملية يعرض سجلها الحالي.</p><div data-approved-ledger></div>':''}`;
   mountApprovalLedger({api,host:body.querySelector('[data-approved-ledger]'),owner:dialog,projectId:project.id,source,isCurrent:current});
-  actions.innerHTML='<button type="button" class="primary" data-export-result>حفظ ملف Excel</button><button type="button" class="outline" data-share-file hidden>مشاركة ملف Excel</button><button type="button" class="outline" data-share-approval>مشاركة الملخص</button><button type="button" class="outline" data-export-approval>حفظ نسخة التدقيق</button><button type="button" class="outline" data-approval-back>الرجوع للسجل</button>';
-  actions.querySelector('[data-approval-back]').onclick=()=>{if(current()&&!busy){selected=null;draw();}};
+  actions.innerHTML='<button type="button" class="primary" data-export-result>حفظ ملف Excel</button><button type="button" class="outline" data-share-file hidden>مشاركة ملف Excel</button><button type="button" class="outline" data-share-approval>مشاركة الملخص</button>'+
+   (receipt?'<button type="button" class="outline" data-approval-details>تفاصيل الاعتماد</button><button type="button" class="ghost" data-approval-done>تم</button>':'<button type="button" class="outline" data-export-approval>حفظ نسخة التدقيق</button><button type="button" class="outline" data-approval-back>الرجوع للسجل</button>');
+  actions.querySelector('[data-approval-done]')?.addEventListener('click',close);
+  actions.querySelector('[data-approval-details]')?.addEventListener('click',()=>{if(current()&&!busy){receiptView=false;draw();dialog.querySelector('h2').focus({preventScroll:true});}});
+  actions.querySelector('[data-approval-back]')?.addEventListener('click',()=>{if(current()&&!busy){selected=null;draw();}});
   function download(build){
    if(!current()||busy)return;busy=true;error('');let url,link;
    try{
@@ -58,7 +64,7 @@ export function openOwnerApprovals({api,owner,state,project,isCurrent=()=>true,r
    finally{busy=false;if(current())shareFile.disabled=false;}
   };
 
-  actions.querySelector('[data-export-approval]').onclick=()=>download(ownerApprovalWorkbook);
+  actions.querySelector('[data-export-approval]')?.addEventListener('click',()=>download(ownerApprovalWorkbook));
   actions.querySelector('[data-share-approval]').onclick=async()=>{
    if(!current()||busy)return;busy=true;error('');
    const button=actions.querySelector('[data-share-approval]');button.disabled=true;

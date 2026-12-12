@@ -59,6 +59,10 @@ test('history keeps server line totals rather than repricing historical quantity
  const entry=inventoryPurchaseEntries([line('2026-10-13')])[0];
  assert.equal(entry.values[0].value,.3);assert.equal(entry.values[1].value,.12345);assert.equal(entry.values[2].value,.04);
  assert.equal(entry.values[0].unit,'قطعة');
+ const measured=inventoryPurchaseEntries([line('2026-10-13')],{baseUnit:'كغم'})[0];
+ assert.equal(measured.values[0].unit,'كغم');
+ assert.equal(measured.values[1].label,'تكلفة الوحدة — كغم');
+ assert.equal(measured.values[2].value,entry.values[2].value);
 });
 test('malformed money and explicit foreign product/project history cannot become misleading data',()=>{
  for(const row of [line('day',{unit_cost:'bad'}),line('day',{line_total:Infinity}),line('day',{quantity_pieces:true}),line('day',{product_id:'other'}),line('day',{purchase:{project_id:'other'}})])assert.throws(()=>inventoryPurchaseEntries([row],{productId:'a',projectId:'p'}));

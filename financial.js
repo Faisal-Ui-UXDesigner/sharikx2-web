@@ -1,7 +1,7 @@
 const MOVEMENT_LABELS=Object.freeze({
  sale:'مبيعة',purchase:'شراء بضاعة',expense:'مصروف',
- customer_debt_payment:'تحصيل دين زبون',supplier_payment:'دفعة مورد',
- sale_refund:'مرتجع مبيعة',account_transfer:'تحويل داخلي',capital:'رأس مال',withdrawal:'سحب'
+ customer_debt_payment:'تحصيل دين زبون',supplier_payment:'دفعة مورد',supplier_credit_refund:'استرداد رصيد من مورد',
+ sale_refund:'مرتجع مبيعة',purchase_return:'مرتجع شراء',account_transfer:'تحويل داخلي',capital:'رأس مال',withdrawal:'سحب'
 });
 
 export function palestineDate(value=Date.now()){

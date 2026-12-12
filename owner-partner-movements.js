@@ -20,6 +20,22 @@ const subtract=(left,right)=>decimalSum([left,Number(right)<0?String(right).slic
 export const approvedWithdrawal=partner=>known(partner?.prior_profit)?Math.max(0,Number(partner.prior_profit)):0;
 export const exitBalance=exit=>known(exit?.entitlement)&&known(exit?.paid)?subtract(exit.entitlement,exit.paid):null;
 
+export function exitPaymentReview(exit, amount){
+ const remaining=exitBalance(exit);
+ const incoming=remaining<0;
+ const before=remaining===null?null:Math.abs(remaining);
+ const blocked=before===null||!known(amount)||Number(amount)<=0||Number(amount)>before;
+ return {incoming,before,after:blocked?null:subtract(before,amount),blocked};
+}
+
+export function partnerAccountEffect(account, cash, incoming){
+ if(!account||!known(cash)||Number(cash)<0)return null;
+ const before=known(account.balance)?account.balance:
+  known(account.opening_balance)&&known(account.movement_net)?decimalSum([account.opening_balance,account.movement_net]):null;
+ if(before===null)return null;
+ return {before,after:incoming?decimalSum([before,cash]):subtract(before,cash)};
+}
+
 export function partnerMovementValues({kind,partner,accounts,accountId,raw,exit}){
  let amount;
  try{amount=number(raw,2,'1000000000000');}catch{throw Error('أدخل مبلغًا صحيحًا حتى منزلتين عشريتين.');}
@@ -27,8 +43,7 @@ export function partnerMovementValues({kind,partner,accounts,accountId,raw,exit}
  if(!accounts.some(account=>account.id===accountId))throw Error('اختر الحساب.');
  if(kind==='profit_withdrawal'&&Number(amount)>approvedWithdrawal(partner))throw Error('المبلغ يتجاوز الأرباح المعتمدة المتاحة للسحب.');
  if(kind==='exit_payment'){
-  const remaining=exitBalance(exit);
-  if(remaining===null||Number(amount)>Math.abs(remaining))throw Error('المبلغ يتجاوز رصيد الخروج المتبقي.');
+  if(exitPaymentReview(exit,amount).blocked)throw Error('المبلغ يتجاوز رصيد الخروج المتبقي.');
  }
  const values={partner_id:partner.id,account_id:accountId,amount};
  const debtKind=movements[kind]?.debtKind;

@@ -48,7 +48,7 @@ function openStatement({container,project,data,isCurrent}){
  if(typeof navigator.share==='function')addAction('مشاركة الكشف','shareStatement',()=>navigator.share({title:'كشف حساب '+project.name,text}));
 }
 
-export async function renderFinancialAccounts({api,project,container,isCurrent,periodMode='month',onPeriodChange,mode='viewer',onTransfer}){
+export async function renderFinancialAccounts({api,project,container,isCurrent,periodMode='month',onPeriodChange,mode='viewer',onTransfer,debtLinks}){
  const data=await loadFinancialAccounts(api,project.id,periodMode);
  if(!isCurrent()||!container.isConnected)return;
  const {summary:s,activity,model}=data;
@@ -84,7 +84,9 @@ export async function renderFinancialAccounts({api,project,container,isCurrent,p
   const daily=document.createElement('section');daily.dataset.homeStatistics='';
   const financial=document.createElement('section');financial.dataset.homeFinancial='';
   const accountButtons=[...details.querySelectorAll('[data-account]')];
-  container.append(daily,financial,details);
+  container.append(daily);
+  if(debtLinks)container.append(debtLinks);
+  container.append(financial,details);
   let valueDialog=null;
   renderHomeFinancial({summary:s,projectId:project.id,container:financial,accountButtons,mode,onTransfer,isCurrent:current,onDetails:value=>{if(valueDialog?.isConnected){valueDialog.focus();return;}valueDialog=openReadDialog(container,'الموجود في المشروع',`<div class="home-value-details">${[['السيولة',value.liquidity],['ديون الزبائن',value.customerDebt],['البضاعة بسعر الشراء',value.inventoryCost],['ديون الموردين',-value.supplierDebt],['صافي قيمة المشروع',value.netProjectValue]].map(([title,amount])=>`<div class="row"><span>${escape(title)}</span><b class="${amount<0?'negative':''}">${money(amount,2)}</b></div>`).join('')}</div><p class="muted small">السيولة + ديون الزبائن + قيمة البضاعة بسعر الشراء − ديون الموردين. القيمة المعروضة من الملخص المؤكد، دون إضافة أي رصيد مرتين.</p>`);}});
   if(mode==='viewer'){

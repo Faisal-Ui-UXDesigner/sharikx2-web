@@ -109,6 +109,15 @@ try{
    assert.match(await page.locator('.op-sheet').innerText(),/المتبقي للمحل على الشريك/);
    await page.locator('.op-sheet [name=amount]').fill('10.01');await page.locator('[data-sheet-action="0"]').click();
    assert.match(await page.locator('[data-sheet-error]').innerText(),/رصيد الخروج المتبقي/);
+   await page.locator('.op-sheet [name=amount]').fill('2.25');
+   await page.locator('[data-sheet-action="0"]').click();
+   await page.getByRole('heading',{name:'مراجعة تحصيل من رصيد الخروج'}).waitFor();
+   const exitReview=await page.locator('.op-body').innerText();
+   assert.match(exitReview,/الإيداع في/);
+   assert.match(exitReview,/رصيد حساب الدفع.*100.*102\.25/s);
+   assert.match(exitReview,/قبل الحركة.*10.*بعد الحركة.*7\.75/s);
+   assert.equal(await page.locator('[data-commit]').innerText(),'تأكيد التحصيل');
+   await page.locator('[data-cancel]').click();
    await page.evaluate(async()=>{
     dispose();localStorage.clear();
     const {Api}=await import('/api.js');
@@ -118,13 +127,13 @@ try{
     openOnboarding({app:document.querySelector('#app'),api,onOpen:()=>{}});
    });
    await page.locator('[data-create]').click();
-   assert.equal(await page.locator('[name=phone]').getAttribute('maxlength'),'10');
+   await page.locator('[name=phone][maxlength="10"]').waitFor();
    await page.locator('[name=phone]').fill('٠٥٩١٢٣٤٥٦٧');
    assert.equal(await page.locator('[name=phone]').inputValue(),'0591234567');
    await page.locator('[name=name]').fill('متجر');
    await page.locator('[name=password]').fill('1234');await page.locator('[name=confirm]').fill('1234');
    await page.locator('[name=phone]').fill('059123456');
-   await page.locator('form button.primary').click();
+   assert.equal(await page.locator('form button.primary').isDisabled(),true);
    assert.equal(await page.evaluate(()=>phoneCalls.length),0);
    assert.equal(await page.locator('[name=phone]').evaluate(input=>input.checkValidity()),false);
    assert.deepEqual(errors,[]);

@@ -37,8 +37,8 @@ await page.route('**/*',async route=>{
   else if(url.pathname.endsWith('/sharikx2_project_accounting_mode_v1'))data={project_id:'11111111-1111-4111-8111-111111111111',accounting_version:1,enabled:false};
   else if(url.pathname==='/rest/v1/sharikx2_projects'){
     assert.equal(request.method(),'GET');assert.equal(url.searchParams.get('id'),'eq.11111111-1111-4111-8111-111111111111');
-    assert.ok(['id,created_at','id,name,share_pin,subscription_status,subscription_expires_at,archived_at'].includes(url.searchParams.get('select')));
-    data=[{id:'11111111-1111-4111-8111-111111111111',name:'مشروع اختبار محلي',share_pin:'1234',subscription_status:active?'active':'trial',subscription_expires_at:null,archived_at:null,created_at:'2026-09-01T00:00:00Z'}];
+    assert.ok(['id,created_at','id,name,share_pin,subscription_status,subscription_expires_at,archived_at','id,name,project_number,currency,subscription_status,subscription_expires_at'].includes(url.searchParams.get('select')));
+    data=[{id:'11111111-1111-4111-8111-111111111111',name:'مشروع اختبار محلي',currency:'JOD',project_number:83733,share_pin:'1234',subscription_status:active?'active':'trial',subscription_expires_at:null,archived_at:null,created_at:'2026-09-01T00:00:00Z'}];
   }
   else if(url.pathname==='/rest/v1/sharikx2_products'){
     assert.equal(request.method(),'GET');assert.equal(url.searchParams.get('project_id'),'eq.11111111-1111-4111-8111-111111111111');assert.equal(url.searchParams.get('active'),'eq.true');data=url.searchParams.get('select')==='*'?[product]:[];
@@ -153,7 +153,7 @@ try{
   await page.reload();
   await page.locator('[data-viewer]').click();
   await page.locator('input[name=pin]').fill('1234');
-  await page.getByRole('button',{name:'دخول',exact:true}).click();
+  await page.getByRole('button',{name:'دخول للاطلاع',exact:true}).click();
   await page.locator('[data-viewer-accounts]').waitFor();
   const joinCall=calls.findIndex(path=>path.endsWith('/join_sharikx2_project_v1'));
   assert.deepEqual(await page.locator('nav button').evaluateAll(nodes=>nodes.map(node=>node.dataset.page)),['accounts','products','partners','reports']);
@@ -203,12 +203,12 @@ try{
   assert.match(await page.locator('[data-report-filter]').innerText(),/صافي الربح/);
   const started=new Promise(resolve=>{onFinanceStarted=resolve;});holdFinance=true;
   await setDate('[data-start]','2026-10-04');await started;
-  await page.locator('[data-page=accounts]').click();await page.locator('[data-menu]').click();await page.locator('[data-logout]').click();
+  await page.locator('[data-menu]').click();await page.locator('[data-leave-shared]').click();await page.locator('[data-confirm-leave]').click();
   const completed=page.waitForResponse(response=>new URL(response.url()).pathname==='/rest/v1/sharikx2_sales');
   releaseFinance();await completed;
   await page.locator('[data-login]').waitFor();
   assert.equal(await page.locator('.report-net').count(),0);
-  assert.equal(await page.evaluate(()=>Object.keys(sessionStorage).some(key=>key.startsWith('sharikx2-auth:'))),false);
+  assert.equal(await page.evaluate(()=>Object.keys(sessionStorage).some(key=>key.startsWith('sharikx2-auth:'))),true);
   assert.ok(joinCall>=0);
   assert.ok(!calls.slice(joinCall+1).some(path=>/accounting_mode|device_control|inventory_preferences|\/save_/.test(path)),calls.slice(joinCall+1).join('\n'));
   assert.equal(errors.length,0,errors.join('; '));

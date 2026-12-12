@@ -17,7 +17,7 @@ import {openOwnerOperationDetails} from './owner-operation-details-ui.js';
 import {mountReceiptAction} from './receipt-ui.js';
 import {openReceiptUpload,receiptUploadAction} from './receipt-upload-ui.js';
 
-export async function openSupplierAccount({api,container,projectId,person,mode,storage,mutationPolicy='legacy',isCurrent=()=>true,onSaved,onCollect,onInvoiceAdjust,offline=false,pendingMarkup='',cachedHistory,saveHistory,canInvoiceAdjust,onCostDiscount}){
+export async function openSupplierAccount({api,container,projectId,person,mode,storage,mutationPolicy='legacy',isCurrent=()=>true,onSaved,onCollect,onInvoiceAdjust,offline=false,pendingMarkup='',cachedHistory,saveHistory,canInvoiceAdjust,onCostDiscount,purchaseAttachments,supplierRefund}){
  if(!isCurrent()||!container?.isConnected)return;
  if(!person?.id||!projectId||person.project_id!==undefined&&person.project_id!==projectId)throw new Error('بيانات المورد غير صالحة');
  if(container.querySelector('.supplier-account-page'))return;
@@ -68,7 +68,7 @@ export async function openSupplierAccount({api,container,projectId,person,mode,s
    button.onclick=()=>launch(saved=>openReceiptUpload({api,target,mode,storage,owner:dialog,isCurrent:current,onLinked:saved}));
   });
   const purchaseIds=new Set(history.purchases.map(record=>record.id));
-  const openInvoice=id=>{if(!offline&&purchaseIds.has(id))launch(()=>openOwnerOperationDetails({api,owner:dialog,projectId,kind:'purchases',id,isCurrent:current}));};
+  const openInvoice=id=>{if(!offline&&purchaseIds.has(id))launch(()=>openOwnerOperationDetails({api,owner:dialog,projectId,kind:'purchases',id,isCurrent:current,purchaseAttachments}));};
   for(const button of dialog.querySelectorAll('[data-linked-invoice]'))button.onclick=()=>openInvoice(button.dataset.linkedInvoice);
   view.rows.forEach((row,index)=>{
    if(row.kind!=='purchase')return;
@@ -79,6 +79,17 @@ export async function openSupplierAccount({api,container,projectId,person,mode,s
   });
   if(!offline)mountSupplierRefundHistory({api,container:dialog.querySelector('[data-supplier-refund-history]'),projectId,supplierId:captured.id,isCurrent:current});
   dialog.querySelectorAll('[data-invoice-details]').forEach(button=>{button.onclick=()=>launch(()=>openSupplierInvoiceDetails({invoice:view.rows[Number(button.dataset.invoiceDetails)].invoice,container:dialog,precise:mutationPolicy==='owner-path',isCurrent:current}));});
+  if(!offline&&mode==='owner'&&(mutationPolicy==='legacy'||supplierRefund)){
+   const refundStorage=supplierRefund?.storage??storage;
+   const refundAction=supplierRefundAction(refundStorage,projectId,fresh);
+   if(refundAction.visible){
+    const refund=document.createElement('button');refund.type='button';refund.dataset.supplierRefund='';refund.textContent=refundAction.retry||refundAction.blocked?'التحقق من استرداد سابق':'استرداد رصيد';
+    dialog.querySelector('[data-supplier-refund-slot]').append(refund);
+    refund.onclick=()=>launch(saved=>openSupplierRefund({api,projectId,supplier:fresh,mode,storage:refundStorage,owner:dialog,isCurrent:current,
+     ownerPathDevice:supplierRefund?.ownerPathDevice,beforeWrite:supplierRefund?.beforeWrite,onSaved:supplierRefund?()=>supplierRefund.onSaved(fresh.id,true):saved,
+     onChanged:supplierRefund?()=>supplierRefund.onSaved(fresh.id,false):saved}));
+   }
+  }
   if(mode==='owner'&&mutationPolicy==='owner-path'){
    const host=dialog.querySelector('[data-supplier-actions]');
    if(onInvoiceAdjust&&view.identity.active){
@@ -118,12 +129,6 @@ export async function openSupplierAccount({api,container,projectId,person,mode,s
     button.onclick=()=>launch(saved=>openPurchaseReturn({api,projectId,supplier:fresh,purchaseId:purchase.id,mode,storage,owner:dialog,isCurrent:current,onSaved:saved,onRefund:()=>{saved();if(isCurrent())openSupplierRefund({api,projectId,supplier:fresh,mode,storage,isCurrent,onSaved});}}));
    });
    const host=dialog.querySelector('[data-supplier-actions]');
-   const refundAction=supplierRefundAction(storage,projectId,fresh);
-   if(refundAction.visible){
-    const refund=document.createElement('button');refund.type='button';refund.dataset.supplierRefund='';refund.textContent=refundAction.retry||refundAction.blocked?'التحقق من استرداد سابق':'استرداد رصيد';
-    dialog.querySelector('[data-supplier-refund-slot]').append(refund);
-    refund.onclick=()=>launch(saved=>openSupplierRefund({api,projectId,supplier:fresh,mode,storage,owner:dialog,isCurrent:current,onSaved:saved,onChanged:saved}));
-   }
    let paymentRecovery=false;try{paymentRecovery=storage?.getItem(`sharikx2-pending-supplier-payment:${projectId}:${fresh.id}`)!=null;}catch{paymentRecovery=true;}
    if(view.identity.active||paymentRecovery){
    const collect=document.createElement('button');collect.type='button';collect.className='primary';collect.dataset.detailsCollect='';collect.textContent=paymentRecovery?'التحقق من دفعة سابقة':view.identity.debt>.009?'تسديد دفعة':'الدين مسدد';collect.disabled=!((paymentRecovery||view.identity.debt>.009)&&onCollect);host.append(collect);
@@ -142,7 +147,7 @@ export async function openSupplierAccount({api,container,projectId,person,mode,s
    }
   }
  }catch(error){
-  if(current()&&!loaded){const details=dialog.querySelector('.details');details.innerHTML='<p role="alert"></p><button type="button" data-retry-details>إعادة المحاولة</button>';details.querySelector('[role=alert]').textContent=error.message;details.querySelector('button').onclick=()=>{if(current()){close();openSupplierAccount({api,container,projectId,person:captured,mode,storage,mutationPolicy,isCurrent,onSaved,onCollect,onInvoiceAdjust,pendingMarkup,offline,cachedHistory,saveHistory,canInvoiceAdjust,onCostDiscount});}};}
+  if(current()&&!loaded){const details=dialog.querySelector('.details');details.innerHTML='<p role="alert"></p><button type="button" data-retry-details>إعادة المحاولة</button>';details.querySelector('[role=alert]').textContent=error.message;details.querySelector('button').onclick=()=>{if(current()){close();openSupplierAccount({api,container,projectId,person:captured,mode,storage,mutationPolicy,isCurrent,onSaved,onCollect,onInvoiceAdjust,pendingMarkup,offline,cachedHistory,saveHistory,canInvoiceAdjust,onCostDiscount,purchaseAttachments,supplierRefund});}};}
  }
  return dialog;
 }

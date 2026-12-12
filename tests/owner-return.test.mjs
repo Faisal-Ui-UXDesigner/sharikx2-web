@@ -1,17 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {ownerReturnModel,ownerReturnValues,ownerReturnTotals,ownerReturnStep,ownerReturnQuantity,ownerReturnPreview} from '../owner-sale-return.js';
+import {ownerReturnModel,ownerReturnValues,ownerReturnTotals,ownerReturnStep,ownerReturnQuantity,ownerReturnPreview,ownerReturnEffect,ownerReturnRejection} from '../owner-sale-return.js';
 import {historyFixture,projectId} from './owner-history-fixture.mjs';
 const sale=()=>historyFixture().detail;
 const model=()=>ownerReturnModel(sale(),projectId,'sale-0');
-test('return quantity accepts Arabic numeric keyboards and preserves tiny available remainders',()=>{
- assert.equal(ownerReturnQuantity('٠٫٥٠٥'),0.505);assert.equal(ownerReturnQuantity('۰.۵۰۵'),0.505);assert.equal(ownerReturnQuantity('5e-7'),0.0000005);
- for(const value of ['0x1','-1','Infinity','bad'])assert.throws(()=>ownerReturnQuantity(value));
+test('return quantity uses the native three-decimal input limit and accepts Arabic keyboards',()=>{
+ assert.equal(ownerReturnQuantity('٠٫٥٠٥'),0.505);assert.equal(ownerReturnQuantity('۰.۵۰۵'),0.505);assert.equal(ownerReturnQuantity(''),0);
+ for(const value of ['0x1','-1','Infinity','bad','5e-7','0.0001','100000000000'])assert.throws(()=>ownerReturnQuantity(value));
 });
 test('owner return uses exact available quantity after all prior returns without rounding to three places',()=>{
  const value=sale();value.items[0].quantity='1.0051';value.items[0].quantity_pieces='1.0051';
  value.returns[0].items.push({sale_item_id:'si',quantity:'0.1'});
- assert.equal(ownerReturnModel(value,projectId,value.id).items[0].max,0.4051);
+ const item=ownerReturnModel(value,projectId,value.id).items[0];
+ assert.equal(item.max,0.4051);assert.equal(item.selectable,0.405);
  assert.equal(ownerReturnStep(0,1,0.4051),0.4051);assert.equal(ownerReturnStep(0.4051,-1,0.4051),0);
 });
 test('native return preview sums raw products before display, not rounded sale line totals',()=>{
@@ -37,6 +38,12 @@ test('return model blocks terminal status, foreign scope, missing amounts and co
  const value=sale();value.items[0].sale_id='foreign';assert.throws(()=>ownerReturnModel(value,projectId,value.id));
  const corrupt=sale();corrupt.returns[0].items[0].quantity='bad';assert.throws(()=>ownerReturnModel(corrupt,projectId,corrupt.id));
 });
+test('return preview reduces current customer debt before any refund from the payment account',()=>{
+ const current={...sale(),debt_amount:'0.21',paid_amount:'4.79'};
+ const selection=[{sale_item_id:'si',quantity:0.505}];
+ assert.deepEqual(ownerReturnEffect(ownerReturnModel(current,projectId,current.id),selection),
+  {refund:0.51,remaining:4.5,debtReduction:0.21,cashRefund:0.3});
+});
 test('preparing and selecting return leaves source sale immutable',()=>{
  const value=sale(),before=JSON.stringify(value),m=ownerReturnModel(value,projectId,value.id);
  ownerReturnValues(m,[{sale_item_id:'si',quantity:0.505}],'cash',[{id:'cash'}]);assert.equal(JSON.stringify(value),before);
@@ -52,4 +59,11 @@ test('discounted partial returns floor cumulative entitlement and the final retu
  value.total='1';value.discount='11';value.returns=[];
  assert.deepEqual(preview(1),{refund:0,remaining:1});
  assert.deepEqual(preview(3),{refund:1,remaining:0});
+});
+
+test('only known transactional return rejections can release the pending request',()=>{
+ const reply=(status,message)=>Object.assign(Error(message),{status});
+ assert.match(ownerReturnRejection(reply(400,'INSUFFICIENT_ACCOUNT_BALANCE')),/رصيد الحساب/);
+ assert.equal(ownerReturnRejection(reply(500,'INSUFFICIENT_ACCOUNT_BALANCE')),null);
+ assert.equal(ownerReturnRejection(reply(400,'REQUEST_CHANGED')),null);
 });
